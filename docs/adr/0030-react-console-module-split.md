@@ -1,7 +1,7 @@
 # 0030 — React console as its own module, embedded in the Go binary
 
 **Date**: 2026-11-29
-**Status**: Proposed
+**Status**: Accepted
 **Deciders**: Vivek Agarwal
 **Spec**: [docs/specs/46-react-console-redesign.md](../specs/46-react-console-redesign.md)
 **Issue**: #46
@@ -59,10 +59,13 @@ Constraints that must survive:
    user content through `dangerouslySetInnerHTML` is forbidden by a lint rule.
 5. **Types from proto.** `buf.gen.yaml` adds `protoc-gen-es`; generated TypeScript lives in
    `packages/schema/generated/ts` and the console imports only those types for domain data.
-6. **Shell CSP.** The console's own scripts and fonts load from `'self'`, so the viewer shell CSP
-   adds `'self'` to `script-src` and `font-src`, and only those. Artifacts keep loading through
-   `srcdoc` and so inherit this policy. This is an accepted shortcut until ADR-0008's separate
-   content origin exists (recorded as decision `a5a3c9f8` in the 2026-11-29 plan review).
+6. **Shell CSP.** Console scripts, styles and fonts load from a path-restricted source
+   (`{scheme}://{host}/_static/`), never bare `'self'`: `/a/{slug}/raw` serves publisher-chosen
+   content types, so `'self'` would turn any HTML-injection bug into script execution via an
+   uploaded `.js` artifact. The viewer shell keeps today's policy plus that source (artifacts still
+   load through `srcdoc` and inherit it, an accepted shortcut until ADR-0008, decision `a5a3c9f8`
+   of the 2026-11-29 plan review) and adds `frame-ancestors 'self'`. Other console pages get a
+   strict policy (spec 46, R1).
 7. **What stays plain JavaScript.** The scripts injected into untrusted artifact frames (the
    selection/anchor bridge, later the anchoring engine) stay small, dependency-free scripts. They
    are built as separate Vite entries, never bundled with React, and never given access to the
@@ -85,16 +88,18 @@ Constraints that must survive:
 
 - A Node toolchain (pnpm) is now part of the release and CI build. `lint.yml`, `release.yml` and
   `schema.yml` need changes (explicit approval required before editing CI).
-- The binary grows by the console bundle (target: under 1 MB gzipped for the shell, typed-format
-  renderers split into their own chunks).
+- The binary grows by the console bundle, fonts and the PDF viewer (several MB uncompressed; the
+  shell itself targets under 1 MB gzipped, typed-format renderers split into their own chunks).
 - Two moving parts must stay in step: API changes need matching console changes in the same
   commit series.
 
 **Risks**
 
-- The CSP shortcut in decision 6 widens what artifacts can load (same-origin scripts and fonts).
-  Mitigated by `nosniff` and correct MIME types on `/_static`, and tracked for removal with
-  ADR-0008.
+- The CSP shortcut in decision 6 lets artifacts load the console's own `/_static` scripts, styles
+  and fonts (nothing else on the origin). Mitigated by the path restriction, `nosniff` and an
+  explicit MIME table on `/_static`, and tracked for removal with ADR-0008.
+- The console must be built into every release binary and image; a build without it compiles
+  (placeholder) but fails the release check (spec 46, R4/R5).
 - Retiring the templates removes server-side rendering of the dashboard; the first paint now
   depends on JavaScript. Acceptable for an internal, authenticated tool.
 

@@ -94,7 +94,7 @@ ADRs are **never deleted**. They are a historical record.
 | [0027](./0027-external-artifact-links-new-tab.md)          | External artifact links open in a new tab                                                 | Proposed | 2026-09-22 |
 | [0028](./0028-service-accounts-and-api-keys.md)            | Service accounts with admin-minted API keys (amends 0007)                                 | Proposed | 2026-11-02 |
 | [0029](./0029-cli-self-update-and-version-nudge.md)        | CLI self-update and a daily version-mismatch nudge (supersedes 0021 §5)                   | Accepted | 2026-11-13 |
-| [0030](./0030-react-console-module-split.md)               | React console as its own module, embedded in the Go binary                                | Proposed | 2026-11-29 |
+| [0030](./0030-react-console-module-split.md)               | React console as its own module, embedded in the Go binary                                | Accepted | 2026-11-29 |
 
 ---
 

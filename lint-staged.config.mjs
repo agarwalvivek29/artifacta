@@ -15,11 +15,16 @@
 const isOurSource = (f) => !f.includes('/vendor/') && !f.includes('/generated/');
 
 export default {
+  // The console (ADR-0030) owns its eslint config and dependencies, so its files
+  // are linted from inside the package; other JS/TS is only formatted.
   '*.{ts,tsx,js,jsx}': (files) => {
     const f = files.filter(isOurSource);
     if (f.length === 0) return [];
-    const list = f.join(' ');
-    return [`eslint --fix ${list}`, `prettier --write ${list}`];
+    const consoleFiles = f.filter((x) => x.includes('/apps/artifacta-console/'));
+    const cmds = [];
+    if (consoleFiles.length) cmds.push(`pnpm --dir apps/artifacta-console exec eslint --fix ${consoleFiles.join(' ')}`);
+    cmds.push(`prettier --write ${f.join(' ')}`);
+    return cmds;
   },
   '*.{json,md,yaml,yml}': (files) => {
     const f = files.filter(isOurSource);

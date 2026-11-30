@@ -143,6 +143,10 @@ type Server struct {
 	SAAdminGroups []string
 	SAAdminEmails []string
 	SAKeyTTLs     []string
+	// LegacyUI serves the pre-0.3 server-rendered pages instead of the React
+	// console (ARTIFACTA_CONSOLE=legacy, spec 46 R18). A rollback switch for the
+	// 0.3.x line only; removed in 0.4.0.
+	LegacyUI bool
 }
 
 // uploadAllowlist maps a lower-case file extension to the canonical Content-Type
@@ -216,7 +220,16 @@ func (s *Server) Routes() http.Handler {
 
 	// Root (FR18, FR19): the dashboard when signed in, else the sign-in landing.
 	// {$} matches only the exact "/" path, so it never shadows the routes below.
-	mux.HandleFunc("GET /{$}", s.dashboard)
+	// The React console (ADR-0030) serves "/" unless the legacy pages are
+	// selected for rollback. Console assets are unauthenticated static files and
+	// are not rate-limited (spec 46, R13/R14).
+	if s.LegacyUI {
+		mux.HandleFunc("GET /{$}", s.dashboard)
+	} else {
+		mux.HandleFunc("GET /{$}", s.consoleHome)
+	}
+	mux.HandleFunc("GET /_static/{path...}", s.consoleStatic)
+	mux.HandleFunc("GET /console/config", s.consoleConfig)
 
 	// Auth routes: real OIDC SSO when configured, else the dev cookie-setter.
 	if s.OIDC != nil {
@@ -232,7 +245,11 @@ func (s *Server) Routes() http.Handler {
 	// so probes never trip the limiter. Auth, CanView, audit, and response
 	// headers all remain enforced inside the wrapped handlers.
 	const contentPerMinute = 120
-	mux.Handle("GET /a/{slug}", rateLimit(http.HandlerFunc(s.viewer), contentPerMinute)) // viewer shell (no content)
+	viewerPage := s.consoleViewer
+	if s.LegacyUI {
+		viewerPage = s.viewer
+	}
+	mux.Handle("GET /a/{slug}", rateLimit(http.HandlerFunc(viewerPage), contentPerMinute)) // viewer shell (no content)
 	// Bundle bytes, authz-gated. /raw serves the latest version; /v/{n}/raw serves
 	// a specific version. Both pass the identical CanView gate (ADR-0013).
 	mux.Handle("GET /a/{slug}/raw", rateLimit(http.HandlerFunc(s.rawLatest), contentPerMinute))
@@ -255,6 +272,7 @@ func (s *Server) Routes() http.Handler {
 	// shadows the metadata route. Fail-closed 401.
 	mux.Handle("GET /artifacts/search", rateLimit(http.HandlerFunc(s.searchArtifacts), contentPerMinute))
 	mux.Handle("GET /me", rateLimit(http.HandlerFunc(s.me), contentPerMinute))
+	mux.Handle("GET /library", rateLimit(http.HandlerFunc(s.library), contentPerMinute))
 	// Audit (remote `artifacta audit verify`): the caller's OWN audit rows so they
 	// can verify per-row integrity client-side. Owner-scoped, fail-closed 401.
 	mux.Handle("GET /audit", rateLimit(http.HandlerFunc(s.auditEvents), contentPerMinute))

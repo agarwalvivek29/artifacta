@@ -50,6 +50,7 @@ func TestDashboardAuthenticatedRendersThreeSections(t *testing.T) {
 	dir := t.TempDir()
 	caller := &artifactav1.Identity{Sub: "local:me", Email: "me@localhost"}
 	srv := newTestServer(t, dir, fakeAuth{id: caller, ok: true})
+	srv.LegacyUI = true // legacy pages stay available via ARTIFACTA_CONSOLE=legacy in 0.3.x
 	h := srv.Routes()
 
 	// Mine: an owned PRIVATE artifact, title carries markup to prove escaping.
@@ -108,6 +109,7 @@ func TestDashboardAuthenticatedRendersThreeSections(t *testing.T) {
 func TestDashboardUnauthenticatedRendersSignin(t *testing.T) {
 	dir := t.TempDir()
 	srv := newTestServer(t, dir, fakeAuth{ok: false})
+	srv.LegacyUI = true // legacy pages stay available via ARTIFACTA_CONSOLE=legacy in 0.3.x
 	h := srv.Routes()
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -143,17 +145,20 @@ func TestDashboardUploadFormToggle(t *testing.T) {
 	}
 
 	on := newTestServer(t, t.TempDir(), fakeAuth{id: caller, ok: true})
+	on.LegacyUI = true // legacy pages stay available via ARTIFACTA_CONSOLE=legacy in 0.3.x
 	on.UploadUI = true
 	if body := get(on); !strings.Contains(body, marker) || !strings.Contains(body, `id="uploadFab"`) || !strings.Contains(body, "Upload an artifact") {
 		t.Fatalf("upload FAB/dialog missing with toggle on")
 	}
 
 	off := newTestServer(t, t.TempDir(), fakeAuth{id: caller, ok: true})
+	off.LegacyUI = true // legacy pages stay available via ARTIFACTA_CONSOLE=legacy in 0.3.x
 	if body := get(off); strings.Contains(body, marker) || strings.Contains(body, `id="uploadFab"`) {
 		t.Fatalf("upload FAB/dialog rendered with toggle off")
 	}
 
 	anon := newTestServer(t, t.TempDir(), fakeAuth{ok: false})
+	anon.LegacyUI = true // legacy pages stay available via ARTIFACTA_CONSOLE=legacy in 0.3.x
 	anon.UploadUI = true
 	if body := get(anon); strings.Contains(body, marker) {
 		t.Fatalf("upload form leaked to anonymous caller")

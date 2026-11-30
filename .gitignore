@@ -115,3 +115,4 @@ temp/
 
 # local dev stack state (scripts/dev.sh)
 .dev/
+services/artifacta-api/internal/web/console/dist/

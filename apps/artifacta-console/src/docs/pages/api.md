@@ -33,29 +33,36 @@ Error bodies are plain text.
 
 ## Endpoints at a glance
 
-| Method                  | Path                                      | Auth     | Does                            |
-| ----------------------- | ----------------------------------------- | -------- | ------------------------------- |
-| `POST`                  | `/artifacts`                              | Yes      | Publish a new artifact          |
-| `POST`                  | `/artifacts/{slug}/versions`              | Owner    | Add a version                   |
-| `GET`                   | `/artifacts/{slug}`                       | Can view | Metadata and version list       |
-| `PATCH`                 | `/artifacts/{slug}`                       | Owner    | Edit title and description      |
-| `PATCH`                 | `/artifacts/{slug}/visibility`            | Owner    | Set visibility                  |
-| `POST`                  | `/artifacts/{slug}/grants`                | Owner    | Invite a person                 |
-| `DELETE`                | `/artifacts/{slug}/grants/{grantee}`      | Owner    | Remove a person                 |
-| `PATCH`                 | `/artifacts/{slug}/label`                 | Owner    | Claim a subdomain name          |
-| `GET`                   | `/artifacts`                              | Yes      | List your own artifacts         |
-| `GET`                   | `/artifacts/search`                       | Yes      | Search everything you can see   |
-| `GET`                   | `/library`                                | Yes      | Everything you can see, grouped |
-| `GET`                   | `/a/{slug}/raw`                           | Can view | Latest version's file           |
-| `GET`                   | `/a/{slug}/v/{n}/raw`                     | Can view | Version `n`'s file              |
-| `POST`                  | `/artifacts/{slug}/comments`              | Can view | Add a comment or reply          |
-| `GET`                   | `/artifacts/{slug}/comments`              | Can view | List comments                   |
-| `POST`                  | `/artifacts/{slug}/comments/{id}/resolve` | Owner    | Resolve a discussion            |
-| `GET`                   | `/me`                                     | Yes      | Your identity                   |
-| `GET`                   | `/audit`                                  | Yes      | Your audit rows                 |
-| `GET`, `POST`, `DELETE` | `/serviceaccounts`                        | Admin    | Service-account management      |
-| `GET`                   | `/health`                                 | Public   | Liveness                        |
-| `GET`                   | `/version`                                | Public   | Server version                  |
+| Method                  | Path                                                   | Auth                | Does                                          |
+| ----------------------- | ------------------------------------------------------ | ------------------- | --------------------------------------------- |
+| `POST`                  | `/artifacts`                                           | Yes                 | Publish a new artifact                        |
+| `POST`                  | `/artifacts/{slug}/versions`                           | Owner               | Add a version                                 |
+| `POST`                  | `/artifacts/{slug}/versions/from/{n}`                  | Owner               | Add a version only if `n` is still the latest |
+| `GET`                   | `/artifacts/{slug}`                                    | Can view            | Metadata and version list                     |
+| `PATCH`                 | `/artifacts/{slug}`                                    | Owner               | Edit title and description                    |
+| `PATCH`                 | `/artifacts/{slug}/visibility`                         | Owner               | Set visibility                                |
+| `POST`                  | `/artifacts/{slug}/grants`                             | Owner               | Invite a person                               |
+| `DELETE`                | `/artifacts/{slug}/grants/{grantee}`                   | Owner               | Remove a person                               |
+| `PATCH`                 | `/artifacts/{slug}/label`                              | Owner               | Claim a subdomain name                        |
+| `GET`                   | `/artifacts`                                           | Yes                 | List your own artifacts                       |
+| `GET`                   | `/artifacts/search`                                    | Yes                 | Search everything you can see                 |
+| `GET`                   | `/library`                                             | Yes                 | Everything you can see, grouped               |
+| `GET`                   | `/a/{slug}/raw`                                        | Can view            | Latest version's file                         |
+| `GET`                   | `/a/{slug}/v/{n}/raw`                                  | Can view            | Version `n`'s file                            |
+| `POST`                  | `/artifacts/{slug}/comments`                           | Can view            | Add a comment or reply                        |
+| `GET`                   | `/artifacts/{slug}/comments`                           | Can view            | List comments                                 |
+| `POST`                  | `/artifacts/{slug}/comments/{id}/resolve`              | Owner               | Resolve a discussion                          |
+| `GET`                   | `/artifacts/{slug}/threads`                            | Can view            | List discussions                              |
+| `POST`                  | `/artifacts/{slug}/threads`                            | Can view, signed in | Start a discussion                            |
+| `GET`                   | `/artifacts/{slug}/threads/wait`                       | Can view, signed in | Wait for changes                              |
+| `POST`                  | `/artifacts/{slug}/threads/{id}/comments`              | Can view, signed in | Reply                                         |
+| `POST`                  | `/artifacts/{slug}/threads/{id}/resolve`, `.../reopen` | Owner or starter    | Resolve or reopen                             |
+| `POST`                  | `/artifacts/{slug}/threads/{id}/acknowledge`           | Owner               | Say you are working on it                     |
+| `GET`                   | `/me`                                                  | Yes                 | Your identity                                 |
+| `GET`                   | `/audit`                                               | Yes                 | Your audit rows                               |
+| `GET`, `POST`, `DELETE` | `/serviceaccounts`                                     | Admin               | Service-account management                    |
+| `GET`                   | `/health`                                              | Public              | Liveness                                      |
+| `GET`                   | `/version`                                             | Public              | Server version                                |
 
 ## Publishing
 
@@ -95,6 +102,8 @@ Use `text/markdown` for Markdown, which is rendered to HTML when you publish, an
 `POST /artifacts/{slug}/versions`
 
 Same body and `Content-Type` as publishing. Optional `?note=<text>` is stored with the version and shown by `artifacta versions`. Owner only.
+
+To avoid replacing someone else's work, publish to `/artifacts/{slug}/versions/from/{n}`, where `n` is the version you started from. If it is no longer the latest, the answer is `409` with `{ "code": "version_conflict", "current_version": 4 }` and nothing is stored.
 
 Response `201 Created`:
 
@@ -290,6 +299,20 @@ Response `201 Created`, the new comment:
 ### Resolve a discussion
 
 `POST /artifacts/{slug}/comments/{id}/resolve`, where `{id}` is the discussion's first comment. Owner only. Answers `200`.
+
+### Discussions
+
+The `threads` endpoints show the same comments grouped by discussion. Use them for anything that reacts to feedback.
+
+- `GET /artifacts/{slug}/threads` returns `{ "threads": [...], "cursor": "...", "latest_version": 3 }`. Add `?status=open` or `?status=resolved` to filter. A discussion's `id` is its first comment's ID.
+- `POST /artifacts/{slug}/threads` takes `body`, and optionally `version`, `anchor` (as above) and `via`.
+- `POST /artifacts/{slug}/threads/{id}/comments` takes `body` and optionally `via`.
+
+`via` is the name of the tool acting for you, such as `claude-code`. It is shown next to your name and grants nothing.
+
+`GET /artifacts/{slug}/threads/wait?since=<cursor>&timeout=<seconds>` answers when something changes, or after the timeout (at most 50 seconds) with `"timed_out": true`. Pass the returned `cursor` next time. `"resync": true` means the cursor is too old: list the discussions again. Add `exclude_via=<name>` to ignore changes you made with that tool.
+
+These endpoints allow 300 requests per minute per person.
 
 ## Identity and audit
 

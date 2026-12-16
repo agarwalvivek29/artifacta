@@ -26,6 +26,7 @@ Most commands take a **slug**, the random ID at the end of an artifact's link (`
 | `artifacta unshare <slug> <email>`         | Remove someone's access                                 |
 | `artifacta label <slug> <name>`            | Claim a custom subdomain name                           |
 | `artifacta comment add/ls/resolve`         | Work with comments                                      |
+| `artifacta threads ls/wait/reply/...`      | Read feedback, wait for it and answer it                |
 | `artifacta audit verify`                   | Check the audit log                                     |
 | `artifacta upgrade`                        | Install the CLI version that matches the deployment     |
 | `artifacta version`                        | Print the CLI version                                   |
@@ -68,16 +69,17 @@ Prints your identity and the deployment, for example `<id> <you@example.com>  @ 
 
 ```bash
 artifacta publish [--visibility <level>] [--description <text>] <file>
-artifacta publish --update <slug> <file>
+artifacta publish --update <slug> [--from <version>] <file>
 ```
 
 Publishes `<file>` as a new artifact and prints its link. The title is the file name; change it with `artifacta edit`. The file type comes from the extension (see [File types](/docs/file-types)).
 
-| Flag                             | Meaning                                                                                |
-| -------------------------------- | -------------------------------------------------------------------------------------- |
-| `--visibility <level>`, `--vis`  | Create it as `private` (default), `invited`, `org` or `link`. `public` means `link`.   |
-| `--description <text>`, `--desc` | A description, shown on the dashboard and searchable.                                  |
-| `--update <slug>`                | Add `<file>` as a new version of an existing artifact you own. Prints `v<n> → <link>`. |
+| Flag                             | Meaning                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `--visibility <level>`, `--vis`  | Create it as `private` (default), `invited`, `org` or `link`. `public` means `link`.               |
+| `--description <text>`, `--desc` | A description, shown on the dashboard and searchable.                                              |
+| `--update <slug>`                | Add `<file>` as a new version of an existing artifact you own. Prints `v<n> → <link>`.             |
+| `--from <version>`               | With `--update`: the version you started from. Nothing is published if it is no longer the latest. |
 
 `--update` cannot be combined with `--visibility`; a new version keeps the artifact's visibility. Flags may come before or after the file.
 
@@ -164,6 +166,37 @@ artifacta comment resolve <slug> <comment-id>
 ```
 
 Marks a discussion resolved. Owner only. Pass the ID of the first comment in the discussion.
+
+### threads ls
+
+```bash
+artifacta threads ls <slug> [--all] [--json]
+```
+
+Lists open discussions with their replies and the text they are about. `--all` adds resolved ones. The last line is a `cursor`: your position, to pass to `threads wait`. `--json` also gives `latest_version`.
+
+### threads wait
+
+```bash
+artifacta threads wait <slug> [--since <cursor>] [--timeout <seconds>] [--json]
+```
+
+Waits until someone comments, replies, resolves or reopens, then prints the discussions that changed and a new cursor. Without `--since` it waits for changes from now on. The default timeout is 540 seconds.
+
+Exit codes: `0` something changed, `2` nothing changed in time, `1` an error.
+
+### threads reply, ack, resolve, reopen
+
+```bash
+artifacta threads reply <slug> <thread> <text> [--resolve]
+artifacta threads ack <slug> <thread>
+artifacta threads resolve <slug> <thread>
+artifacta threads reopen <slug> <thread>
+```
+
+`ack` says you have seen it and are working on it; owner only. `resolve` and `reopen` work for the owner and for whoever started the discussion.
+
+Assistants act as you, so they should say who they are: pass `--via <name>` or set `ARTIFACTA_AGENT`, for example `claude-code`. `threads wait` then ignores that assistant's own replies.
 
 ## Audit
 

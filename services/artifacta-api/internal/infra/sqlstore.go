@@ -96,8 +96,16 @@ func NewSQLStore(dsn string) (*SQLStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	if err := db.AutoMigrate(&artifactRow{}, &grantRow{}, &versionRow{}, &commentRow{}, &auditRow{}, &serviceAccountRow{}, &apiKeyRow{},
-		&threadRow{}, &commentMetaRow{}, &threadEventRow{}); err != nil {
+	// Replicas start together on a rollout. Without a lock they race to create the
+	// same new table and all but one fail to start.
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended('artifacta:migrate', 0))").Error; err != nil {
+			return err
+		}
+		return tx.AutoMigrate(&artifactRow{}, &grantRow{}, &versionRow{}, &commentRow{}, &auditRow{}, &serviceAccountRow{}, &apiKeyRow{},
+			&threadRow{}, &commentMetaRow{}, &threadEventRow{})
+	})
+	if err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return &SQLStore{db: db, writers: make(chan struct{}, maxArtifactWriters)}, nil

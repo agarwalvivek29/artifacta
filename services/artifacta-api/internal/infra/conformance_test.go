@@ -1,6 +1,7 @@
 package infra_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/api"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/infra"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -566,6 +568,42 @@ func TestSQLStore_Conformance(t *testing.T) {
 	runThreadConformance(t, st)
 	runAppendRawConformance(t, st)
 	runServiceAccountConformance(t, st)
+}
+
+// TestSQLStore_ReplicasStartTogether: every replica of a rollout that adds tables
+// must come up, on an empty database as well as an old one.
+func TestSQLStore_ReplicasStartTogether(t *testing.T) {
+	dsn := os.Getenv("ARTIFACTA_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set ARTIFACTA_TEST_DATABASE_URL to run the postgres conformance suite")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	schema := fmt.Sprintf("together_%d", time.Now().UnixNano())
+	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") }()
+
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := infra.NewSQLStore(dsn + sep + "search_path=" + schema); err != nil {
+				t.Errorf("a replica failed to start: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // runServiceAccountConformance checks service-account and API-key storage

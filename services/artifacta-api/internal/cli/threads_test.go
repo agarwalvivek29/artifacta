@@ -225,3 +225,11 @@ func TestExitCode(t *testing.T) {
 		t.Error("a timed-out wait must exit 2")
 	}
 }
+
+func TestThreadsHelpIsNotAnError(t *testing.T) {
+	for _, a := range []string{"help", "-h", "--help"} {
+		if err := threads([]string{a}); err != nil {
+			t.Errorf("threads %s: %v", a, err)
+		}
+	}
+}

@@ -46,6 +46,10 @@ func threads(args []string) error {
 		return errors.New(threadsUsage)
 	}
 	cmd := args[0]
+	if cmd == "help" || cmd == "-h" || cmd == "--help" {
+		fmt.Println(threadsUsage)
+		return nil
+	}
 	flags, err := parseThreadFlags(args[1:])
 	if err != nil {
 		return err

@@ -74,12 +74,12 @@ Each phase ships on its own and leaves the product working. UI phases need appro
 - [ ] Access matrix, for every thread route:
 
       | Caller | Read | Write | Resolve, reopen | Acknowledge |
-          |---|---|---|---|---|
-          | Cannot view (signed in or not) | 404 | 404 | 404 | 404 |
-          | Can view, not signed in (LINK) | 200 | 401 | 401 | 401 |
-          | Can view, signed in | 200 | 201 | 403 | 403 |
-          | Thread author | 200 | 201 | 200 | 403 |
-          | Artifact owner | 200 | 201 | 200 | 200 |
+              |---|---|---|---|---|
+              | Cannot view (signed in or not) | 404 | 404 | 404 | 404 |
+              | Can view, not signed in (LINK) | 200 | 401 | 401 | 401 |
+              | Can view, signed in | 200 | 201 | 403 | 403 |
+              | Thread author | 200 | 201 | 200 | 403 |
+              | Artifact owner | 200 | 201 | 200 | 200 |
 
 - [ ] Given a waiting request, when a person comments on any 0.4 replica, then it returns within 5 s
       with the changed threads and a new cursor.
@@ -128,7 +128,8 @@ From this release every store reader ignores unknown fields, so 0.4 will tolerat
 and when, and is ignored when it disagrees. 0.3.x and 0.4 can both change it safely.
 
 Postgres writes the comment, its extra records and the event in one transaction. The file store cannot
-span files, so it writes comments first; a crash after that loses who or when, never the comment.
+span files, so a crash between two writes can lose who resolved a thread, never a comment or whether it
+is resolved.
 
 ### Locks
 

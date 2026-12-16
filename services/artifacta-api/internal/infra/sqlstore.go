@@ -105,6 +105,27 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23505"
 }
 
+// artifactLockTimeout bounds how long a writer waits for another writer of the
+// same artifact, which may be uploading up to 25 MiB.
+const artifactLockTimeout = "60s"
+
+// WithArtifactLock serialises fn per artifact across replicas. It holds a
+// transaction-scoped advisory lock rather than a row lock, because fn writes the
+// artifact row from other connections and would wait for itself. The lock goes
+// away with the connection if the process dies. Two slugs whose hashes collide
+// only wait for each other.
+func (s *SQLStore) WithArtifactLock(slug string, fn func() error) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL lock_timeout = '" + artifactLockTimeout + "'").Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "artifact:"+slug).Error; err != nil {
+			return fmt.Errorf("lock artifact: %w", err)
+		}
+		return fn()
+	})
+}
+
 // ── artifacts ────────────────────────────────────────────────────────────────
 
 func (s *SQLStore) PutArtifact(a *artifactav1.Artifact) error {

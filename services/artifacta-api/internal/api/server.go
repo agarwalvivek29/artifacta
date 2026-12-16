@@ -33,6 +33,12 @@ import (
 // Consumer-side interfaces (Go convention). infra.FileStore / infra.BlobFS /
 // api.Local satisfy these.
 type Store interface {
+	// WithArtifactLock runs fn while holding the exclusive lock for one artifact,
+	// across every replica sharing the store (ADR-0032). Anything that reads the
+	// artifact and then writes it back must do both inside fn. fn may call other
+	// Store methods, but must not take the lock for another artifact.
+	WithArtifactLock(slug string, fn func() error) error
+	// GetArtifact returns a copy the caller may modify freely.
 	GetArtifact(slug string) (*artifactav1.Artifact, bool, error)
 	PutArtifact(a *artifactav1.Artifact) error
 	Grants(slug string) ([]*artifactav1.Grant, error)
@@ -1112,6 +1118,10 @@ func (s *Server) addVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	base, ok := baseVersion(w, r)
+	if !ok {
+		return
+	}
 
 	// Browser "upload a new version" (ADR-0024): a multipart/form-data body is the
 	// dashboard version-upload form. Gated to upload-created artifacts. The raw-body
@@ -1143,9 +1153,9 @@ func (s *Server) addVersion(w http.ResponseWriter, r *http.Request) {
 	// Render-parity, identical to publish (fail-soft), under the same egress mode.
 	bundled, bundledCT, _, _ := render.Prepare(body, ct, render.Options{Egress: s.Egress})
 
-	n, err := s.appendVersion(who, art, bundledCT, note, bundled)
+	n, err := s.appendVersion(who, slug, base, bundledCT, note, bundled)
 	if err != nil {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
+		s.writeMutationError(w, r, err)
 		return
 	}
 
@@ -1158,29 +1168,115 @@ func (s *Server) addVersion(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// appendVersion stores bundled as the next immutable version of art (n =
-// latest+1), records it, advances the artifact's latest_version + content_type,
-// and writes a PUBLISH audit event. Shared by the CLI/raw addVersion path and the
-// browser "upload a new version" path so both converge on one code path. On any
-// store error it audits DENY and returns the error for the caller to surface.
-func (s *Server) appendVersion(who *artifactav1.Identity, art *artifactav1.Artifact, ct, note string, bundled []byte) (int32, error) {
-	slug := art.GetSlug()
-	n := art.GetLatestVersion() + 1
-	if err := s.Blob.Put(slug, n, bytes.NewReader(bundled)); err != nil {
-		s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_DENY, false)
-		return 0, err
+// errNotFound is returned by mutateArtifact when the artifact is gone or no
+// longer owned by the caller; handlers answer it exactly like a missing artifact.
+var errNotFound = errors.New("artifact not found")
+
+// versionConflictError means the caller started from an older version than the
+// current one, so publishing would drop someone else's changes (spec 48).
+type versionConflictError struct{ current int32 }
+
+func (e *versionConflictError) Error() string {
+	return fmt.Sprintf("version conflict: the current version is %d", e.current)
+}
+
+// baseVersion reads the optional ?base_version= of a publish. 0 means the caller
+// did not say. It writes the 400 itself and returns false on a bad value.
+func baseVersion(w http.ResponseWriter, r *http.Request) (int32, bool) {
+	raw := r.URL.Query().Get("base_version")
+	if raw == "" {
+		return 0, true
 	}
-	now := timestamppb.Now()
-	if err := s.Store.AddVersion(&artifactav1.ArtifactVersion{
-		Slug: slug, N: n, ContentType: ct, CreatedAt: now, CreatedBy: who.GetSub(), Note: note,
-	}); err != nil {
-		s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_DENY, false)
-		return 0, err
+	n, err := parseVersion(raw)
+	if err != nil {
+		http.Error(w, "bad base_version (want a version number, e.g. 3)", http.StatusBadRequest)
+		return 0, false
 	}
-	art.LatestVersion = n
-	art.ContentType = ct
-	if err := s.Store.PutArtifact(art); err != nil {
-		s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_DENY, false)
+	return n, true
+}
+
+// mutateArtifact is the only way to change a stored artifact: it takes the
+// artifact's lock, reads it again, checks that who still owns it, applies fn and
+// saves. Writing back a copy read before the lock would undo a concurrent change,
+// such as a publish moving latest_version.
+func (s *Server) mutateArtifact(slug string, who *artifactav1.Identity, fn func(*artifactav1.Artifact) error) (*artifactav1.Artifact, error) {
+	var out *artifactav1.Artifact
+	err := s.Store.WithArtifactLock(slug, func() error {
+		art, ok, err := s.Store.GetArtifact(slug)
+		if err != nil {
+			return err
+		}
+		if !ok || art.GetOwnerSub() != who.GetSub() {
+			return errNotFound
+		}
+		if err := fn(art); err != nil {
+			return err
+		}
+		out = art
+		return s.Store.PutArtifact(art)
+	})
+	return out, err
+}
+
+// writeMutationError maps a mutateArtifact error to a response.
+func (s *Server) writeMutationError(w http.ResponseWriter, r *http.Request, err error) {
+	var conflict *versionConflictError
+	switch {
+	case errors.Is(err, errNotFound):
+		http.NotFound(w, r)
+	case errors.As(err, &conflict):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"code":            "version_conflict",
+			"message":         fmt.Sprintf("someone published v%d after the version you started from", conflict.current),
+			"current_version": conflict.current,
+		})
+	default:
+		http.Error(w, "unavailable", http.StatusInternalServerError)
+	}
+}
+
+// appendVersion stores bundled as the next immutable version of slug and points
+// latest_version at it. Everything happens under the artifact's lock: two
+// publishes that both computed latest+1 would otherwise write the same blob, and
+// the second would replace the bytes of a version already handed out (ADR-0032).
+// A non-zero base is the version the caller started from; if it is not the
+// current one, nothing is stored and a versionConflictError is returned. Audits a
+// DENY on a storage failure and a PUBLISH on success.
+func (s *Server) appendVersion(who *artifactav1.Identity, slug string, base int32, ct, note string, bundled []byte) (int32, error) {
+	var n int32
+	_, err := s.mutateArtifact(slug, who, func(art *artifactav1.Artifact) error {
+		if base != 0 && base != art.GetLatestVersion() {
+			return &versionConflictError{current: art.GetLatestVersion()}
+		}
+		// Normally latest+1. A crash between AddVersion and PutArtifact leaves a
+		// stored version above latest; skip past it so it is never overwritten.
+		n = art.GetLatestVersion() + 1
+		versions, err := s.Store.Versions(slug)
+		if err != nil {
+			return err
+		}
+		for _, v := range versions {
+			n = max(n, v.GetN()+1)
+		}
+		if err := s.Blob.Put(slug, n, bytes.NewReader(bundled)); err != nil {
+			return err
+		}
+		if err := s.Store.AddVersion(&artifactav1.ArtifactVersion{
+			Slug: slug, N: n, ContentType: ct, CreatedAt: timestamppb.Now(), CreatedBy: who.GetSub(), Note: note,
+		}); err != nil {
+			return err
+		}
+		art.LatestVersion = n
+		art.ContentType = ct
+		return nil
+	})
+	if err != nil {
+		var conflict *versionConflictError
+		if !errors.As(err, &conflict) && !errors.Is(err, errNotFound) {
+			s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_DENY, false)
+		}
 		return 0, err
 	}
 	s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_PUBLISH, true)
@@ -1237,8 +1333,8 @@ func (s *Server) addVersionUpload(w http.ResponseWriter, r *http.Request, art *a
 	}
 
 	bundled, storedCT, _, _ := render.Prepare(body, ct, render.Options{Egress: s.Egress})
-	if _, err := s.appendVersion(who, art, storedCT, "", bundled); err != nil {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
+	if _, err := s.appendVersion(who, art.GetSlug(), 0, storedCT, "", bundled); err != nil {
+		s.writeMutationError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/a/"+art.GetSlug(), http.StatusSeeOther)
@@ -1453,7 +1549,7 @@ func validEmail(s string) bool {
 // SHARE audit event is written on success. Returns 200.
 func (s *Server) setVisibility(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	art, who, ok := s.ownedArtifact(w, r, slug)
+	_, who, ok := s.ownedArtifact(w, r, slug)
 	if !ok {
 		return
 	}
@@ -1471,9 +1567,11 @@ func (s *Server) setVisibility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	art.Visibility = vis
-	if err := s.Store.PutArtifact(art); err != nil {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
+	if _, err := s.mutateArtifact(slug, who, func(a *artifactav1.Artifact) error {
+		a.Visibility = vis
+		return nil
+	}); err != nil {
+		s.writeMutationError(w, r, err)
 		return
 	}
 	s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_SHARE, true)
@@ -1490,7 +1588,7 @@ func (s *Server) setVisibility(w http.ResponseWriter, r *http.Request) {
 // written. Returns 200 with the updated {slug, title, description}.
 func (s *Server) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	art, who, ok := s.ownedArtifact(w, r, slug)
+	_, who, ok := s.ownedArtifact(w, r, slug)
 	if !ok {
 		return
 	}
@@ -1507,20 +1605,21 @@ func (s *Server) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nothing to update (want title and/or description)", http.StatusBadRequest)
 		return
 	}
-	if body.Title != nil {
-		title := strings.TrimSpace(*body.Title)
-		if title == "" {
-			http.Error(w, "title must not be empty", http.StatusBadRequest)
-			return
+	if body.Title != nil && strings.TrimSpace(*body.Title) == "" {
+		http.Error(w, "title must not be empty", http.StatusBadRequest)
+		return
+	}
+	art, err := s.mutateArtifact(slug, who, func(a *artifactav1.Artifact) error {
+		if body.Title != nil {
+			a.Title = strings.TrimSpace(*body.Title)
 		}
-		art.Title = title
-	}
-	if body.Description != nil {
-		art.Description = strings.TrimSpace(*body.Description)
-	}
-
-	if err := s.Store.PutArtifact(art); err != nil {
-		http.Error(w, "unavailable", http.StatusInternalServerError)
+		if body.Description != nil {
+			a.Description = strings.TrimSpace(*body.Description)
+		}
+		return nil
+	})
+	if err != nil {
+		s.writeMutationError(w, r, err)
 		return
 	}
 	s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_EDIT, true)
@@ -1559,7 +1658,11 @@ func (s *Server) setLabel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid label", http.StatusBadRequest)
 		return
 	}
-	claimed, err := s.Store.SetLabel(slug, label)
+	var claimed bool
+	err := s.Store.WithArtifactLock(slug, func() (err error) {
+		claimed, err = s.Store.SetLabel(slug, label)
+		return err
+	})
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return

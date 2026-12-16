@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -347,12 +348,66 @@ func runAppendRawConformance(t *testing.T, st api.Store) {
 	}
 }
 
+// runLockConformance checks WithArtifactLock: one holder per artifact, Store calls
+// allowed inside, other artifacts unaffected, and released after an error.
+func runLockConformance(t *testing.T, st api.Store) {
+	t.Helper()
+	slug := "lock-" + domain.NewSlug()
+	if err := st.PutArtifact(&artifactav1.Artifact{Slug: slug, OwnerSub: "o", LatestVersion: 0, CreatedAt: timestamppb.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	const n = 20
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := st.WithArtifactLock(slug, func() error {
+				a, _, err := st.GetArtifact(slug)
+				if err != nil {
+					return err
+				}
+				a.LatestVersion++
+				return st.PutArtifact(a)
+			})
+			if err != nil {
+				t.Errorf("WithArtifactLock: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if a, _, _ := st.GetArtifact(slug); a.GetLatestVersion() != n {
+		t.Errorf("lost updates under the lock: got %d, want %d", a.GetLatestVersion(), n)
+	}
+
+	boom := errors.New("boom")
+	if err := st.WithArtifactLock(slug, func() error { return boom }); !errors.Is(err, boom) {
+		t.Errorf("fn's error must be returned, got %v", err)
+	}
+	// Holding one artifact's lock must not block another's, and an error above
+	// must have released this one.
+	err := st.WithArtifactLock(slug, func() error {
+		done := make(chan error, 1)
+		go func() { done <- st.WithArtifactLock("other-"+slug, func() error { return nil }) }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			return errors.New("another artifact's lock was blocked")
+		}
+	})
+	if err != nil {
+		t.Errorf("independent locks: %v", err)
+	}
+}
+
 func TestFileStore_Conformance(t *testing.T) {
 	st, err := infra.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	runStoreConformance(t, st)
+	runLockConformance(t, st)
 	runAppendRawConformance(t, st)
 	runServiceAccountConformance(t, st)
 }
@@ -369,6 +424,7 @@ func TestSQLStore_Conformance(t *testing.T) {
 		t.Fatalf("NewSQLStore: %v", err)
 	}
 	runStoreConformance(t, st)
+	runLockConformance(t, st)
 	runAppendRawConformance(t, st)
 	runServiceAccountConformance(t, st)
 }

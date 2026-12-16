@@ -15,6 +15,7 @@ import (
 	artifactav1 "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // FileStore is a file-backed metadata + audit store for single-binary local
@@ -23,6 +24,7 @@ import (
 // Postgres is that adapter.
 type FileStore struct {
 	mu       sync.Mutex
+	locks    sync.Map // slug → *sync.Mutex, see WithArtifactLock
 	dir      string
 	arts     map[string]*artifactav1.Artifact
 	labels   map[string]string // custom subdomain label → slug (ADR-0017), derived from arts
@@ -183,7 +185,11 @@ func (s *FileStore) SetLabel(slug, label string) (bool, error) {
 	if prev := a.GetLabel(); prev != "" && prev != label {
 		delete(s.labels, prev) // release the artifact's previous label
 	}
+	// Stored artifacts are never modified in place: the list methods hand out the
+	// stored pointers, and a reader may be encoding one right now.
+	a = proto.Clone(a).(*artifactav1.Artifact)
 	a.Label = label
+	s.arts[slug] = a
 	s.labels[label] = slug
 	return true, s.persistArtifacts()
 }
@@ -200,8 +206,19 @@ func (s *FileStore) SlugForLabel(label string) (string, bool, error) {
 func (s *FileStore) PutArtifact(a *artifactav1.Artifact) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.arts[a.GetSlug()] = a
+	s.arts[a.GetSlug()] = proto.Clone(a).(*artifactav1.Artifact)
 	return s.persistArtifacts()
+}
+
+// WithArtifactLock serialises fn per artifact. It is separate from mu, which
+// guards the in-memory maps and is taken by the Store methods fn calls. A single
+// process owns a file store, so an in-memory lock is enough.
+func (s *FileStore) WithArtifactLock(slug string, fn func() error) error {
+	l, _ := s.locks.LoadOrStore(slug, &sync.Mutex{})
+	m := l.(*sync.Mutex)
+	m.Lock()
+	defer m.Unlock()
+	return fn()
 }
 
 func (s *FileStore) persistArtifacts() error {
@@ -220,7 +237,10 @@ func (s *FileStore) GetArtifact(slug string) (*artifactav1.Artifact, bool, error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.arts[slug]
-	return a, ok, nil
+	if !ok {
+		return nil, false, nil
+	}
+	return proto.Clone(a).(*artifactav1.Artifact), true, nil
 }
 
 // AllArtifacts returns every artifact regardless of owner/visibility/grant — the

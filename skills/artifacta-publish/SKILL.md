@@ -21,6 +21,9 @@ can open it, and every view is recorded in a tamper-evident audit log.
 
 ## Prerequisite: the user is already logged in
 
+If `artifacta` is missing, not connected to a server, or the user has no server yet, use the
+**`artifacta-setup`** skill first.
+
 The user runs `artifacta login` **once** at install. That performs an OIDC loopback sign-in and
 the CLI holds the resulting session (ADR-0007). **Do not authenticate yourself** — you have no
 separate identity and there is no token to manage. You act as the user by riding the CLI's

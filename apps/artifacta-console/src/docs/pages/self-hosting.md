@@ -56,7 +56,7 @@ docker run -d --name artifacta -p 8080:8080 \
 
 > **Warning:** Keep `ARTIFACTA_SESSION_SECRET` stable across restarts and identical on every instance. Generate it once and store it in your secret manager. Changing it signs everyone out.
 
-The image is distroless (no shell, no curl) and runs as a non-root user. For a container health check, run `/artifacta healthcheck`, which exits 0 when the server answers.
+The image is distroless (no shell, no curl) and runs as a non-root user. For a container health check, run `/artifacta healthcheck localhost:8080`, which exits 0 when the server answers. Without the address it checks `ARTIFACTA_BASE_URL`, which goes out through your proxy.
 
 ## Sign-in with OIDC
 

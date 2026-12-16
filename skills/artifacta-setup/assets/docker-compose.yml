@@ -1,0 +1,31 @@
+# ArtifactA on one machine: the server, with Postgres for its data and a volume
+# for the artifact files. Settings are in .env (start from env.example).
+services:
+  artifacta:
+    image: ghcr.io/agarwalvivek29/artifacta:${ARTIFACTA_VERSION:?set it in .env}
+    restart: unless-stopped
+    # This machine only. Put a reverse proxy with HTTPS in front.
+    ports: ["127.0.0.1:${HOST_PORT:-8080}:8080"]
+    env_file: .env
+    environment:
+      ARTIFACTA_STORE: postgres
+      ARTIFACTA_DATABASE_URL: postgres://artifacta:${POSTGRES_PASSWORD}@db:5432/artifacta?sslmode=disable
+    volumes: ["files:/data"]
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: artifacta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: artifacta
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artifacta"]
+      interval: 5s
+      retries: 10
+volumes:
+  files:
+  db:

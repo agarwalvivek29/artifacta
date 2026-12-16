@@ -16,12 +16,13 @@ ArtifactA is built for artifacts that AI assistants make. Any assistant that can
 
 The assistant never signs in itself and never handles a password or token. If your sign-in has expired, the command fails with "not logged in" or "session expired", and you run `artifacta login {{ORIGIN}}` yourself.
 
-## The two skills
+## The skills
 
-ArtifactA comes with two skills, instruction files that skill-capable assistants such as Claude Code load when a task calls for them:
+ArtifactA comes with three skills, instruction files that skill-capable assistants such as Claude Code load when a task calls for them:
 
 | Skill               | What it does                                                                                                                                                                                                                           |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `artifacta-setup`   | Installs the CLI and connects it to your server, or helps an administrator host a new server.                                                                                                                                          |
 | `artifacta-design`  | Load **before** writing an artifact. It raises the design above the plain default and keeps the page working inside the sandbox: one file, no `eval`, no storage, light and dark themes, readable with web fonts blocked, no trackers. |
 | `artifacta-publish` | The publishing step: run `artifacta publish`, return the link, and leave sharing decisions to you. Also reads comments, publishes fixes, and replies.                                                                                  |
 
@@ -29,7 +30,7 @@ The usual flow is: design with `artifacta-design`, then publish with `artifacta-
 
 ### Install the skills
 
-One command installs both skills for the assistants on your computer, including Claude Code (needs Node.js):
+One command installs all three skills for the assistants on your computer, including Claude Code (needs Node.js):
 
 ```bash
 npx skills add agarwalvivek29/artifacta -g
@@ -37,9 +38,13 @@ npx skills add agarwalvivek29/artifacta -g
 
 Leave out `-g` to install them only in the current repository, so everyone working in it gets them. Get newer versions later with `npx skills update -g`.
 
-The skills run the `artifacta` command, so [install the CLI](/docs/cli) and sign in too.
+Start a new session. If you have not installed the CLI yet, ask your assistant to do it:
 
-Start a new session, then ask:
+```text
+Set up ArtifactA. Our server is {{ORIGIN}}.
+```
+
+Then try:
 
 ```text
 Make a one-page summary of this quarter's signup numbers and publish it to ArtifactA.
@@ -53,13 +58,13 @@ Read the comments on <link>, fix what they ask for, and reply to each one.
 
 ### Install by hand
 
-Use this if you cannot reach npm or GitHub. The skills are two folders, `artifacta-design` and `artifacta-publish`, each with a `SKILL.md` inside. They ship in the `skills` folder of the ArtifactA source; ask your administrator for a copy if you do not have one.
+Use this if you cannot reach npm or GitHub. The skills are three folders, `artifacta-setup`, `artifacta-design` and `artifacta-publish`, each with a `SKILL.md` inside. They ship in the `skills` folder of the ArtifactA source; ask your administrator for a copy if you do not have one.
 
-For Claude Code, copy both folders into your personal skills folder:
+For Claude Code, copy all three folders into your personal skills folder:
 
 ```bash
 mkdir -p ~/.claude/skills
-cp -R artifacta-design artifacta-publish ~/.claude/skills/
+cp -R artifacta-setup artifacta-design artifacta-publish ~/.claude/skills/
 ```
 
 Or, to share them with everyone working in one repository, put them in that repository's `.claude/skills/` folder.

@@ -6,7 +6,9 @@
     "lint": "pnpm -r run lint",
     "type-check": "pnpm -r run type-check",
     "test": "pnpm -r run test",
-    "build": "pnpm -r run build"
+    "build": "pnpm -r run build",
+    "test:unit": "pnpm --filter artifacta-console test",
+    "test:e2e": "echo 'console e2e runs as Go e2e (services/artifacta-api/tests/e2e) and visual QA'"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.0.0",
@@ -14,5 +16,6 @@
     "husky": "^9.0.0",
     "lint-staged": "^15.0.0",
     "prettier": "^3.9.4"
-  }
+  },
+  "packageManager": "pnpm@10.24.0"
 }

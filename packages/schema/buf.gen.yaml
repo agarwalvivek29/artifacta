@@ -3,10 +3,9 @@ version: v2
 # ─────────────────────────────────────────────────────────────────────────────
 # Buf code generation for here.now.
 #
-# here.now generates Go only: the sole consumer of the domain schema is the Go
-# service (services/artifacta-api). The viewer (apps/) renders opaque artifact
-# bytes and shares no domain types, so TS/Python/Rust bindings are intentionally
-# omitted. Add a language plugin here the moment a second-language consumer exists.
+# Two consumers (ADR-0030): the Go service (services/artifacta-api) and the
+# React console (apps/artifacta-console), which imports the TypeScript types
+# as the @artifacta/schema workspace package. Python/Rust are not generated.
 #
 # To regenerate: ./scripts/generate.sh   (or, offline: buf generate)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -27,3 +26,11 @@ plugins:
     out: generated/go
     opt:
       - paths=source_relative
+  # protoc-gen-es (@bufbuild/protoc-gen-es, devDependency of this package) —
+  # TypeScript message types for the console. Local plugin; run `pnpm install`
+  # at the repo root first. Generated .ts files are committed like the Go ones.
+  - local: node_modules/.bin/protoc-gen-es
+    out: generated/ts
+    opt:
+      - target=ts
+      - import_extension=none

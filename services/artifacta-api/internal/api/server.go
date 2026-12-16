@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -143,6 +144,10 @@ type Server struct {
 	SAAdminGroups []string
 	SAAdminEmails []string
 	SAKeyTTLs     []string
+	// LegacyUI serves the pre-0.3 server-rendered pages instead of the React
+	// console (ARTIFACTA_CONSOLE=legacy, spec 46 R18). A rollback switch for the
+	// 0.3.x line only; removed in 0.4.0.
+	LegacyUI bool
 }
 
 // uploadAllowlist maps a lower-case file extension to the canonical Content-Type
@@ -216,7 +221,16 @@ func (s *Server) Routes() http.Handler {
 
 	// Root (FR18, FR19): the dashboard when signed in, else the sign-in landing.
 	// {$} matches only the exact "/" path, so it never shadows the routes below.
-	mux.HandleFunc("GET /{$}", s.dashboard)
+	// The React console (ADR-0030) serves "/" unless the legacy pages are
+	// selected for rollback. Console assets are unauthenticated static files and
+	// are not rate-limited (spec 46, R13/R14).
+	if s.LegacyUI {
+		mux.HandleFunc("GET /{$}", s.dashboard)
+	} else {
+		mux.HandleFunc("GET /{$}", s.consoleHome)
+	}
+	mux.HandleFunc("GET /_static/{path...}", s.consoleStatic)
+	mux.HandleFunc("GET /console/config", s.consoleConfig)
 
 	// Auth routes: real OIDC SSO when configured, else the dev cookie-setter.
 	if s.OIDC != nil {
@@ -232,7 +246,11 @@ func (s *Server) Routes() http.Handler {
 	// so probes never trip the limiter. Auth, CanView, audit, and response
 	// headers all remain enforced inside the wrapped handlers.
 	const contentPerMinute = 120
-	mux.Handle("GET /a/{slug}", rateLimit(http.HandlerFunc(s.viewer), contentPerMinute)) // viewer shell (no content)
+	viewerPage := s.consoleViewer
+	if s.LegacyUI {
+		viewerPage = s.viewer
+	}
+	mux.Handle("GET /a/{slug}", rateLimit(http.HandlerFunc(viewerPage), contentPerMinute)) // viewer shell (no content)
 	// Bundle bytes, authz-gated. /raw serves the latest version; /v/{n}/raw serves
 	// a specific version. Both pass the identical CanView gate (ADR-0013).
 	mux.Handle("GET /a/{slug}/raw", rateLimit(http.HandlerFunc(s.rawLatest), contentPerMinute))
@@ -255,6 +273,7 @@ func (s *Server) Routes() http.Handler {
 	// shadows the metadata route. Fail-closed 401.
 	mux.Handle("GET /artifacts/search", rateLimit(http.HandlerFunc(s.searchArtifacts), contentPerMinute))
 	mux.Handle("GET /me", rateLimit(http.HandlerFunc(s.me), contentPerMinute))
+	mux.Handle("GET /library", rateLimit(http.HandlerFunc(s.library), contentPerMinute))
 	// Audit (remote `artifacta audit verify`): the caller's OWN audit rows so they
 	// can verify per-row integrity client-side. Owner-scoped, fail-closed 401.
 	mux.Handle("GET /audit", rateLimit(http.HandlerFunc(s.auditEvents), contentPerMinute))
@@ -291,15 +310,57 @@ func (s *Server) Routes() http.Handler {
 	return mux
 }
 
-// login is a v0 convenience for the local single-user flow: it drops the token
-// into an hn_session cookie so a browser can authenticate. Real deploys replace
-// this with the OIDC login handler.
+// login is the local single-token sign-in (no OIDC configured: dev and
+// zero-dependency deploys). GET /login shows a small form asking for the
+// server's token; GET /login?token=… checks the token against the configured
+// authenticator and, only if it is valid, stores it in the hn_session cookie
+// and returns to the console. Real deploys use the OIDC login handler instead.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	tok := strings.TrimSpace(r.URL.Query().Get("token"))
+	if tok == "" {
+		writeDevLogin(w, http.StatusOK, "")
+		return
+	}
+	probe := r.Clone(r.Context())
+	probe.Header = r.Header.Clone()
+	probe.Header.Set("Authorization", "Bearer "+tok)
+	if s.Auth == nil {
+		writeDevLogin(w, http.StatusUnauthorized, "Sign-in is not configured on this server.")
+		return
+	}
+	if _, ok := s.Auth.Identify(probe); !ok {
+		writeDevLogin(w, http.StatusUnauthorized, "That token is not valid for this server.")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
-		Name: "hn_session", Value: r.URL.Query().Get("token"), Path: "/",
+		Name: "hn_session", Value: tok, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/health", http.StatusFound)
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// writeDevLogin renders the local token sign-in form. No script; the strict
+// CSP only allows its inline styles and a same-origin form submit.
+func writeDevLogin(w http.ResponseWriter, status int, msg string) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	errHTML := ""
+	if msg != "" {
+		errHTML = `<p style="color:#9b3b2e;margin:0">` + html.EscapeString(msg) + `</p>`
+	}
+	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · ArtifactA (local)</title></head>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f8f6f2;color:#1e1a16;font:15px system-ui,sans-serif">
+<form method="get" action="/login" style="width:min(92vw,380px);background:#fff;border:1px solid #e7e2da;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:14px">
+<h1 style="margin:0;font:400 28px Georgia,serif">Local sign-in</h1>
+<p style="margin:0;color:#625c54;line-height:1.5">This server runs without SSO (no OIDC configured). Enter its access token, the value of <code>ARTIFACTA_TOKEN</code>.</p>
+` + errHTML + `<label for="t" style="font-size:13px;font-weight:600;color:#625c54">Access token</label>
+<input id="t" name="token" type="password" autocomplete="current-password" required autofocus style="height:40px;padding:0 12px;border:1px solid #e7e2da;border-radius:10px;font:inherit">
+<button type="submit" style="height:44px;border:0;border-radius:10px;background:#1e1a16;color:#fbf9f5;font:500 15px system-ui,sans-serif;cursor:pointer">Sign in</button>
+</form></body></html>`))
 }
 
 // dashboard (FR18, FR19) is the root landing. An unauthenticated caller gets the
@@ -1217,10 +1278,13 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 		CreatedAt string `json:"created_at,omitempty"`
 		CreatedBy string `json:"created_by,omitempty"`
 		Note      string `json:"note,omitempty"`
+		// ContentType lets the console pick a renderer per version (image, PDF
+		// or the HTML srcdoc path) before fetching the bytes (spec 46).
+		ContentType string `json:"content_type,omitempty"`
 	}
 	vs := make([]versionView, 0, len(versions))
 	for _, v := range versions {
-		vv := versionView{N: v.GetN(), CreatedBy: v.GetCreatedBy(), Note: v.GetNote()}
+		vv := versionView{N: v.GetN(), CreatedBy: v.GetCreatedBy(), Note: v.GetNote(), ContentType: v.GetContentType()}
 		if v.GetCreatedAt() != nil {
 			vv.CreatedAt = v.GetCreatedAt().AsTime().UTC().Format(time.RFC3339)
 		}

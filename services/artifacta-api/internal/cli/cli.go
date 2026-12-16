@@ -31,6 +31,7 @@ import (
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/config"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/infra"
+	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/web"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -1370,6 +1371,19 @@ func serve() error {
 	logger := api.NewLogger(c.LogLevel)
 	metrics := api.NewMetrics()
 	srv := &api.Server{Store: st, Blob: bl, BaseURL: c.BaseURL, RootDomain: c.RootDomain, OrgName: c.OrgName, LogoURL: c.LogoURL, Version: Version, Metrics: metrics, Egress: c.CDNEgress, UploadUI: c.UploadUI}
+	// Web UI selection (spec 46 R18): the React console unless the legacy pages
+	// are chosen for rollback. A console-less (placeholder) build is a dev build
+	// and is reported loudly; release builds refuse to ship one (R5).
+	switch strings.ToLower(strings.TrimSpace(c.Console)) {
+	case "legacy":
+		srv.LegacyUI = true
+	case "", "console":
+	default:
+		logger.Warn("unrecognised ARTIFACTA_CONSOLE value, serving the console", "value", c.Console)
+	}
+	if !srv.LegacyUI && !web.ConsoleBuilt() {
+		logger.Error("console not built into this binary; serving a placeholder page (run scripts/build-console.sh, or set ARTIFACTA_CONSOLE=legacy)")
+	}
 	// Config-driven auth selection: OIDC browser SSO when configured (ADR-0007),
 	// otherwise the Local single-token adapter for zero-dependency/dev deploys.
 	if c.OIDCEnabled() {

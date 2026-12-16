@@ -214,31 +214,28 @@ func TestEndToEndPublishViewShareAuditFlow(t *testing.T) {
 		t.Fatalf("raw body as carol (org): got %q, want %q", raw, payload)
 	}
 
-	// --- 5. Dashboard: authed shows the artifact under Mine; anon gets sign-in.
-	code, dash := h.do(t, http.MethodGet, "/", alice, "", "")
+	// --- 5. Console: "/" serves the console page to everyone (HTTP 200; the
+	// console shows sign-in on a 401 from /me), and GET /library lists the
+	// artifact under Mine for its owner and refuses anonymous callers.
+	code, page := h.do(t, http.MethodGet, "/", alice, "", "")
+	if code != http.StatusOK || !strings.Contains(page, "<html") {
+		t.Fatalf("console page as alice: got %d %q", code, page)
+	}
+	if code, _ = h.do(t, http.MethodGet, "/", "", "", ""); code != http.StatusOK {
+		t.Fatalf("console page as anonymous: got %d, want 200", code)
+	}
+	code, lib := h.do(t, http.MethodGet, "/library", alice, "", "")
 	if code != http.StatusOK {
-		t.Fatalf("dashboard as alice: got %d, want 200", code)
+		t.Fatalf("library as alice: got %d, want 200", code)
 	}
-	if !strings.Contains(dash, `id="board"`) {
-		t.Fatalf("dashboard as alice did not render (no board): %s", dash)
+	if !strings.Contains(lib, `"slug":"`+slug+`"`) || !strings.Contains(lib, `"is_owner":true`) {
+		t.Fatalf("library as alice missing owned artifact %q: %s", slug, lib)
 	}
-	// The published artifact is in the data island the controller renders from,
-	// tagged as the caller's own (type:"mine").
-	if !strings.Contains(dash, `slug:"`+slug+`"`) || !strings.Contains(dash, `title:"Report"`) {
-		t.Fatalf("dashboard as alice missing published artifact %q: %s", slug, dash)
+	if strings.Contains(lib, "owner_sub") {
+		t.Fatalf("library leaked owner_sub: %s", lib)
 	}
-
-	code, landing := h.do(t, http.MethodGet, "/", "", "", "")
-	if code != http.StatusOK {
-		t.Fatalf("root as anonymous: got %d, want 200", code)
-	}
-	// The sign-in page's stable contract: branded, with a sign-in affordance
-	// pointing at /login. Assert that, not the marketing copy (which changes).
-	if !strings.Contains(landing, `href="/login"`) || !strings.Contains(landing, "ArtifactA") {
-		t.Fatalf("anonymous root is not the sign-in page: %s", landing)
-	}
-	if strings.Contains(landing, "__ARTIFACTS__") || strings.Contains(landing, `id="board"`) {
-		t.Fatalf("anonymous root leaked the dashboard: %s", landing)
+	if code, _ = h.do(t, http.MethodGet, "/library", "", "", ""); code != http.StatusUnauthorized {
+		t.Fatalf("library as anonymous: got %d, want 401", code)
 	}
 
 	// --- 6. Audit integrity: the hash chain verifies with a positive count.

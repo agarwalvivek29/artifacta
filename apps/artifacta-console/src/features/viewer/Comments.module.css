@@ -1,0 +1,351 @@
+/* Margin comments (Notion model): cards beside the text they are about. */
+
+/* The margin is part of the artifact's page, which renders as authored (white),
+   so comments there always use the light palette, in either app theme. */
+.margin,
+.strip,
+.under {
+  color-scheme: light;
+  --surface: #ffffff;
+  --canvas: #f8f6f2;
+  --sunken: #f3f0ea;
+  --ink: #1e1a16;
+  --ink-2: #625c54;
+  --ink-3: #736d64;
+  --ink-inverse: #fbf9f5;
+  --line: #e7e2da;
+  --line-soft: #efebe5;
+  --accent-tint: #fbf1e8;
+  --accent-ink: #8e3c15;
+  --chip-org-bg: #e8f0ea;
+  --chip-org-ink: #335c41;
+  --danger: #9b3b2e;
+  --shadow-card:
+    0 1px 2px rgba(42, 33, 24, 0.06), 0 8px 24px -18px rgba(42, 33, 24, 0.22);
+}
+.margin {
+  flex: 0 0 320px;
+  position: relative;
+  overflow: hidden;
+  /* Same surface as the page: the margin is part of it, not a side panel. */
+  background: transparent;
+}
+.placed {
+  position: absolute;
+  left: 12px;
+  right: 16px;
+  top: 0;
+  transition: transform 0.18s ease;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+}
+.active {
+  border-color: var(--accent-bright);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent-bright) 14%, transparent),
+    var(--shadow-card);
+}
+.flat {
+  box-shadow: none;
+  border-color: var(--line);
+}
+.compact {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 12.5px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  box-sizing: border-box;
+}
+.compact:hover {
+  border-color: var(--accent-bright);
+}
+.compact:focus-visible,
+.bubble:focus-visible,
+.listItem:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+.name {
+  flex: none;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.n {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.time {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.resolvedTag {
+  margin-left: auto;
+  font: 500 10.5px var(--font-mono);
+  color: var(--chip-org-ink);
+  background: var(--chip-org-bg);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.replies {
+  padding-left: 10px;
+  border-left: 2px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.replies .body {
+  font-size: 13px;
+  color: var(--ink-2);
+  margin-top: 3px;
+}
+.replyRow {
+  display: flex;
+  gap: 6px;
+}
+.replyRow input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  font: 13px var(--font-sans);
+  background: var(--canvas);
+  color: var(--ink);
+  outline: none;
+}
+.replyRow input:focus,
+.card textarea:focus {
+  border-color: var(--accent-bright);
+}
+.card textarea {
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: 13.5px/1.45 var(--font-sans);
+  background: var(--canvas);
+  color: var(--ink);
+  outline: none;
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  display: flex;
+  gap: 4px;
+}
+.hint {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.err {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* narrow screens */
+.strip {
+  flex: 0 0 40px;
+  position: relative;
+  overflow: hidden;
+  /* Same surface as the page: the margin is part of it, not a side panel. */
+  background: transparent;
+}
+.bubble {
+  position: absolute;
+  right: 4px;
+  z-index: 5;
+  height: 24px;
+  min-width: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent-ink);
+  font: 600 11.5px var(--font-sans);
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+}
+.bubbleOn {
+  background: var(--ink);
+  color: var(--ink-inverse);
+}
+.under {
+  position: absolute;
+  z-index: 6;
+  right: 8px;
+  width: min(380px, calc(100% - 16px));
+  box-sizing: border-box;
+}
+
+/* gutter button for commenting on a block */
+.gutter {
+  position: absolute;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+}
+.gutter:hover {
+  color: var(--ink);
+  border-color: var(--accent-bright);
+}
+
+/* "N open" list */
+.popover {
+  position: fixed;
+  z-index: 40;
+  top: 60px;
+  right: 16px;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+}
+.popHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.popHead h2 {
+  margin: 0;
+  font: 400 20px var(--font-serif);
+}
+.popHead span {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.popList {
+  overflow: auto;
+  padding: 8px;
+}
+.popList ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.popSub {
+  margin: 12px 8px 4px;
+  font: 500 11px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.listItem {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+}
+.listItem:hover:not(:disabled) {
+  background: var(--sunken);
+}
+.listItem:disabled {
+  cursor: default;
+}
+.listQuote {
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--accent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.listBody {
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.listWhere {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.empty {
+  margin: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.popFoot {
+  border-top: 1px solid var(--line);
+  padding: 12px;
+}

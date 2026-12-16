@@ -37,6 +37,10 @@ type Config struct {
 	// rendered and the multipart POST /artifacts branch is refused; the raw-body
 	// CLI publish path is unaffected either way. Dark-launched per deployment.
 	UploadUI bool `json:"upload_ui"`
+	// Console selects the web UI (ARTIFACTA_CONSOLE): "" or "console" serves the
+	// React console (default, ADR-0030); "legacy" serves the pre-0.3
+	// server-rendered pages as a rollback for the 0.3.x line (spec 46 R18).
+	Console string `json:"console"`
 	// StoreBackend selects the metadata store: "file" (default; JSON on local disk,
 	// zero dependencies, single-instance) or "postgres" (ADR-0009; horizontally
 	// scalable, uniqueness enforced by the DB). DatabaseURL is the postgres DSN,
@@ -163,6 +167,7 @@ func applyEnv(c *Config) {
 		c.CDNEgress = strings.EqualFold(v, "allow")
 	}
 	setBoolFromEnv("ARTIFACTA_UPLOAD_UI", &c.UploadUI)
+	setFromEnv("ARTIFACTA_CONSOLE", &c.Console)
 	setFromEnv("ARTIFACTA_STORE", &c.StoreBackend)
 	setFromEnv("ARTIFACTA_DATABASE_URL", &c.DatabaseURL)
 	setFromEnv("ARTIFACTA_BLOB", &c.BlobBackend)

@@ -1,0 +1,157 @@
+/* ArtifactA design tokens (canvas "ArtifactA Redesign"). Warm paper light theme,
+   warm dark theme; both pass 4.5:1 for body and secondary text. */
+:root {
+  --canvas: #f8f6f2;
+  --surface: #ffffff;
+  --surface-2: #fbfaf7;
+  --sunken: #f3f0ea;
+  --ink: #1e1a16;
+  --ink-2: #625c54;
+  --ink-3: #736d64;
+  --ink-inverse: #fbf9f5;
+  --line: #e7e2da;
+  --line-soft: #efebe5;
+  --accent: #a8471a;
+  --accent-strong: #7e3412;
+  --accent-bright: #d9773e;
+  --accent-tint: #fbf1e8;
+  --accent-ink: #8e3c15;
+  --chip-private-bg: #f1eee8;
+  --chip-private-ink: #4f4a43;
+  --chip-invited-bg: #e9eef6;
+  --chip-invited-ink: #34507d;
+  --chip-org-bg: #e8f0ea;
+  --chip-org-ink: #335c41;
+  --chip-link-bg: #fbf1e8;
+  --chip-link-ink: #8e3c15;
+  --danger: #9b3b2e;
+  --shadow-card:
+    0 1px 2px rgba(42, 33, 24, 0.04), 0 8px 24px -18px rgba(42, 33, 24, 0.22);
+  --shadow-pop:
+    0 0 0 1px rgba(30, 26, 22, 0.08), 0 30px 70px -20px rgba(30, 26, 22, 0.45);
+  --scrim: rgba(30, 26, 22, 0.32);
+
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader Variable", Newsreader, Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #161412;
+    --surface: #1f1c19;
+    --surface-2: #1b1917;
+    --sunken: #1a1816;
+    --ink: #ede8e1;
+    --ink-2: #b3aca2;
+    --ink-3: #9a9389;
+    --ink-inverse: #161412;
+    --line: #34302b;
+    --line-soft: #2a2723;
+    --accent: #e08a55;
+    --accent-strong: #f0a577;
+    --accent-bright: #d9773e;
+    --accent-tint: #3a2418;
+    --accent-ink: #f0a577;
+    --chip-private-bg: #2b2825;
+    --chip-private-ink: #cfc8be;
+    --chip-invited-bg: #1e2633;
+    --chip-invited-ink: #9db6de;
+    --chip-org-bg: #1d2a21;
+    --chip-org-ink: #93c2a0;
+    --chip-link-bg: #3a2418;
+    --chip-link-ink: #f0a577;
+    --danger: #c2564a;
+    --shadow-card:
+      0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -18px rgba(0, 0, 0, 0.6);
+    --shadow-pop:
+      0 0 0 1px rgba(255, 240, 225, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
+    --scrim: rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --canvas: #161412;
+  --surface: #1f1c19;
+  --surface-2: #1b1917;
+  --sunken: #1a1816;
+  --ink: #ede8e1;
+  --ink-2: #b3aca2;
+  --ink-3: #9a9389;
+  --ink-inverse: #161412;
+  --line: #34302b;
+  --line-soft: #2a2723;
+  --accent: #e08a55;
+  --accent-strong: #f0a577;
+  --accent-bright: #d9773e;
+  --accent-tint: #3a2418;
+  --accent-ink: #f0a577;
+  --chip-private-bg: #2b2825;
+  --chip-private-ink: #cfc8be;
+  --chip-invited-bg: #1e2633;
+  --chip-invited-ink: #9db6de;
+  --chip-org-bg: #1d2a21;
+  --chip-org-ink: #93c2a0;
+  --chip-link-bg: #3a2418;
+  --chip-link-ink: #f0a577;
+  --danger: #c2564a;
+  --shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -18px rgba(0, 0, 0, 0.6);
+  --shadow-pop:
+    0 0 0 1px rgba(255, 240, 225, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
+  --scrim: rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  color: var(--accent);
+}
+a:hover {
+  color: var(--accent-strong);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.serif {
+  font-family: var(--font-serif);
+}

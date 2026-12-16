@@ -63,26 +63,38 @@ ADRs are **never deleted**. They are a historical record.
 
 ## Index
 
-| #                                                     | Title                                                                                     | Status   | Date       |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------- | ---------- |
-| [0001](./0001-monorepo-structure.md)                  | Monorepo with per-service isolation                                                       | Accepted | 2026-03-06 |
-| [0002](./0002-auth-model.md)                          | Pluggable OIDC/local/forward-auth + per-artifact RBAC (diverges from JWT+API-key default) | Accepted | 2026-07-07 |
-| [0003](./0003-branch-strategy.md)                     | Build ArtifactA v2 on `main` (trunk-based; astra-v2 abandoned)                            | Accepted | 2026-08-12 |
-| [0004](./0004-artifact-bundle-format.md)              | Artifact bundle format: single-file now, zip+manifest later                               | Accepted | 2026-08-09 |
-| [0005](./0005-blob-streaming-interface.md)            | Blob store interface is streaming (`io.ReadCloser`)                                       | Proposed | 2026-08-09 |
-| [0006](./0006-s3-blob-adapter-backend-only.md)        | S3-compatible blob adapter, backend-only (no presigned URLs)                              | Proposed | 2026-08-09 |
-| [0007](./0007-identity-and-auth.md)                   | OIDC browser SSO + CLI loopback-PKCE + assistant-rides-session                            | Accepted | 2026-08-12 |
-| [0008](./0008-separate-content-origin.md)             | Serve artifact bytes from a separate, cookieless content origin                           | Accepted | 2026-08-12 |
-| [0009](./0009-postgres-store-adapter.md)              | Postgres store adapter for grants & "shared with me"                                      | Proposed | 2026-08-12 |
-| [0010](./0010-render-parity-harness.md)               | Viewer render-parity harness (bundle-at-publish leading)                                  | Proposed | 2026-08-12 |
-| [0011](./0011-vpn-fronted-threat-model.md)            | VPN-fronted deployment threat model (amends "no VPN assumed")                             | Accepted | 2026-08-12 |
-| [0012](./0012-assistant-agnostic-publish-surfaces.md) | Assistant-agnostic publish surfaces (API + CLI + MCP + Skill)                             | Accepted | 2026-08-12 |
-| [0013](./0013-artifact-versioning.md)                 | Artifact versioning: immutable versions, explicit `--update`                              | Accepted | 2026-08-25 |
-| [0014](./0014-artifact-comments.md)                   | Artifact comments (version-pinned, view-gated)                                            | Accepted | 2026-08-25 |
-| [0015](./0015-anchored-comments.md)                   | Anchored comments (comment on selected text, sandbox postMessage bridge)                  | Accepted | 2026-08-25 |
-| [0016](./0016-comment-threads.md)                     | Comment threads (replies via parent_id, one level, thread-level resolve)                  | Accepted | 2026-08-25 |
-| [0028](./0028-service-accounts-and-api-keys.md)       | Service accounts with admin-minted API keys (amends 0007)                                 | Proposed | 2026-11-02 |
-| [0029](./0029-cli-self-update-and-version-nudge.md)   | CLI self-update and a daily version-mismatch nudge (supersedes 0021 §5)                   | Accepted | 2026-11-13 |
+| #                                                          | Title                                                                                     | Status   | Date       |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------- | ---------- |
+| [0001](./0001-monorepo-structure.md)                       | Monorepo with per-service isolation                                                       | Accepted | 2026-03-06 |
+| [0002](./0002-auth-model.md)                               | Pluggable OIDC/local/forward-auth + per-artifact RBAC (diverges from JWT+API-key default) | Accepted | 2026-07-07 |
+| [0003](./0003-branch-strategy.md)                          | Build ArtifactA v2 on `main` (trunk-based; astra-v2 abandoned)                            | Accepted | 2026-08-12 |
+| [0004](./0004-artifact-bundle-format.md)                   | Artifact bundle format: single-file now, zip+manifest later                               | Accepted | 2026-08-09 |
+| [0005](./0005-blob-streaming-interface.md)                 | Blob store interface is streaming (`io.ReadCloser`)                                       | Proposed | 2026-08-09 |
+| [0006](./0006-s3-blob-adapter-backend-only.md)             | S3-compatible blob adapter, backend-only (no presigned URLs)                              | Proposed | 2026-08-09 |
+| [0007](./0007-identity-and-auth.md)                        | OIDC browser SSO + CLI loopback-PKCE + assistant-rides-session                            | Accepted | 2026-08-12 |
+| [0008](./0008-separate-content-origin.md)                  | Serve artifact bytes from a separate, cookieless content origin                           | Accepted | 2026-08-12 |
+| [0009](./0009-postgres-store-adapter.md)                   | Postgres store adapter for grants & "shared with me"                                      | Proposed | 2026-08-12 |
+| [0010](./0010-render-parity-harness.md)                    | Viewer render-parity harness (bundle-at-publish leading)                                  | Proposed | 2026-08-12 |
+| [0011](./0011-vpn-fronted-threat-model.md)                 | VPN-fronted deployment threat model (amends "no VPN assumed")                             | Accepted | 2026-08-12 |
+| [0012](./0012-assistant-agnostic-publish-surfaces.md)      | Assistant-agnostic publish surfaces (API + CLI + MCP + Skill)                             | Accepted | 2026-08-12 |
+| [0013](./0013-artifact-versioning.md)                      | Artifact versioning: immutable versions, explicit `--update`                              | Accepted | 2026-08-25 |
+| [0014](./0014-artifact-comments.md)                        | Artifact comments (version-pinned, view-gated)                                            | Accepted | 2026-08-25 |
+| [0015](./0015-anchored-comments.md)                        | Anchored comments (comment on selected text, sandbox postMessage bridge)                  | Accepted | 2026-08-25 |
+| [0016](./0016-comment-threads.md)                          | Comment threads (replies via parent_id, one level, thread-level resolve)                  | Accepted | 2026-08-25 |
+| [0017](./0017-subdomain-artifact-addressing.md)            | Subdomain artifact addressing                                                             | Accepted | 2026-09-10 |
+| [0018](./0018-anonymous-vpn-gated-visibility.md)           | Anonymous, VPN-gated visibility (LINK)                                                    | Accepted | 2026-09-10 |
+| [0019](./0019-invite-by-email-grants.md)                   | Invite-by-email grants                                                                    | Accepted | 2026-09-10 |
+| [0020](./0020-cli-public-client-and-refresh.md)            | CLI public-client login (discovery + PKCE) and refresh tokens                             | Accepted | 2026-09-11 |
+| [0021](./0021-cli-upgrade-version-check.md)                | CLI upgrade check with server version/compatibility endpoint (§5 superseded by 0029)      | Accepted | 2026-09-11 |
+| [0022](./0022-observability-and-server-lifecycle.md)       | Observability (structured logs + Prometheus metrics) and server lifecycle                 | Accepted | 2026-09-11 |
+| [0023](./0023-flag-based-render-egress-and-multiformat.md) | Flag-based render egress + multi-format render parity                                     | Accepted | 2026-09-11 |
+| [0024](./0024-browser-artifact-upload.md)                  | Browser artifact upload (content-negotiated, toggle-gated)                                | Accepted | 2026-09-11 |
+| [0025](./0025-artifact-search-and-pagination.md)           | Artifact search + page-based pagination                                                   | Accepted | 2026-09-15 |
+| [0026](./0026-store-blob-migration.md)                     | Offline store+blob migration: verbatim audit insert & full-store enumeration              | Proposed | 2026-09-22 |
+| [0027](./0027-external-artifact-links-new-tab.md)          | External artifact links open in a new tab                                                 | Proposed | 2026-09-22 |
+| [0028](./0028-service-accounts-and-api-keys.md)            | Service accounts with admin-minted API keys (amends 0007)                                 | Proposed | 2026-11-02 |
+| [0029](./0029-cli-self-update-and-version-nudge.md)        | CLI self-update and a daily version-mismatch nudge (supersedes 0021 §5)                   | Accepted | 2026-11-13 |
+| [0030](./0030-react-console-module-split.md)               | React console as its own module, embedded in the Go binary                                | Accepted | 2026-11-29 |
 
 ---
 

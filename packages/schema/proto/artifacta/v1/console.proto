@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package artifacta.v1;
+
+option go_package = "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1;artifactav1";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Console read models (ADR-0030, spec 46). Response shapes for the endpoints
+// the React console needs that the legacy server-rendered pages got from Go
+// templates. Encoded with protojson (proto field names).
+// ─────────────────────────────────────────────────────────────────────────────
+
+// LibraryResponse is GET /library: every artifact the caller can see, grouped
+// exactly as the legacy dashboard grouped them.
+message LibraryResponse {
+  // mine: artifacts the caller owns.
+  repeated LibraryItem mine = 1;
+  // shared: artifacts the caller was granted (INVITED), not owned by the caller.
+  repeated LibraryItem shared = 2;
+  // org: ORG-visible artifacts owned by others (the caller's own are excluded so
+  // nothing appears twice).
+  repeated LibraryItem org = 3;
+}
+
+// LibraryItem is the dashboard's projection of an artifact. It is never the
+// stored Artifact: it carries no owner_sub and uses the lowercase visibility
+// labels every other endpoint uses (spec 46, R7).
+message LibraryItem {
+  string slug = 1;
+  string title = 2;
+  string description = 3;
+  // visibility: "private" | "invited" | "org" | "link".
+  string visibility = 4;
+  int32 latest_version = 5;
+  // created_at: RFC 3339 creation time of the artifact.
+  string created_at = 6;
+  // content_type of the latest version (drives the kind badge and preview).
+  string content_type = 7;
+  // via_upload: created through the browser upload (ADR-0024); with is_owner and
+  // the upload toggle it enables "upload a new version".
+  bool via_upload = 8;
+  // is_owner: the caller owns this artifact.
+  bool is_owner = 9;
+  // owner_email labels "owned by" on artifacts the caller does not own, as the
+  // legacy dashboard did.
+  string owner_email = 10;
+}
+
+// ConsoleConfig is GET /console/config: non-secret deployment settings the
+// console needs before (and after) sign-in to render branding and features.
+message ConsoleConfig {
+  // org_name brands the chrome ("Aspora on ArtifactA"); empty = unbranded.
+  string org_name = 1;
+  // logo_url replaces the ArtifactA mark when set.
+  string logo_url = 2;
+  // upload_enabled reflects the operator's browser-upload toggle (ADR-0024).
+  bool upload_enabled = 3;
+  // root_domain is the subdomain-hosting root (ADR-0017); empty when disabled.
+  string root_domain = 4;
+}

@@ -1,4 +1,4 @@
-const TINTS = ["#F1E3D6", "#E3E8F1", "#E3EEE6", "#EDE3F1", "#F1EDE3"];
+const TINTS = ["#DCE5FB", "#E3E8F1", "#DCEFE6", "#E8E1F6", "#F3E9DC"];
 
 function tint(seed: string) {
   let h = 0;
@@ -16,7 +16,7 @@ export function Avatar({ email, size = 28 }: { email: string; size?: number }) {
         height: size,
         borderRadius: "50%",
         background: tint(email),
-        color: "#1e1a16",
+        color: "#0f1726",
         display: "inline-grid",
         placeItems: "center",
         fontSize: Math.round(size * 0.42),

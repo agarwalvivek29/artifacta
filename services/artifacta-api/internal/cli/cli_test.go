@@ -108,7 +108,7 @@ func TestAddVersionRemoteSendsBearerAndReturnsVersion(t *testing.T) {
 		t.Fatalf("write temp file: %v", err)
 	}
 
-	gotN, gotURL, err := addVersionRemote(srv.URL, token, slug, path)
+	gotN, gotURL, err := addVersionRemote(srv.URL, token, slug, path, 0)
 	if err != nil {
 		t.Fatalf("addVersionRemote: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestAddVersionRemoteErrorsOnNon201(t *testing.T) {
 		t.Fatalf("write temp file: %v", err)
 	}
 
-	if _, _, err := addVersionRemote(srv.URL, "tok", "slug", path); err == nil {
+	if _, _, err := addVersionRemote(srv.URL, "tok", "slug", path, 0); err == nil {
 		t.Fatalf("addVersionRemote: expected error on 404, got nil")
 	}
 }

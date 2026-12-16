@@ -11,7 +11,7 @@ func TestCleanVia(t *testing.T) {
 	for in, want := range map[string]string{
 		"  claude-code ":            "claude-code",
 		"a\nb\x1b[31m":              "ab[31m",
-		"evil‮gnp":                  "evilgnp", // right-to-left override
+		"evil\u202egnp":             "evilgnp", // right-to-left override
 		strings.Repeat("é", 60):     strings.Repeat("é", maxViaRunes),
 		"\t\n":                      "",
 		"Vivek's agent (laptop) ✻ ": "Vivek's agent (laptop) ✻",

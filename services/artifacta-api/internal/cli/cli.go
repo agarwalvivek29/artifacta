@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"mime"
@@ -22,6 +23,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -53,8 +55,9 @@ Usage:
                             release), SHA-256 verified; --check only reports
   artifacta publish [--visibility <private|invited|org|link>] <file>
                             publish a new artifact (private unless --visibility), print its link
-  artifacta publish --update <slug> <file>
-                            append a new version to an existing artifact
+  artifacta publish --update <slug> [--from <version>] <file>
+                            append a new version to an existing artifact; with --from, only
+                              if that version is still the latest
   artifacta versions <slug>   list an artifact's versions
   artifacta share <slug> <email-or-sub>
                             share an artifact (invite by email or subject; sets visibility to invited)
@@ -76,6 +79,14 @@ Usage:
                             list an artifact's comments
   artifacta comment resolve <slug> <id>
                             resolve a comment thread (owner only)
+  artifacta threads ls <slug> [--all] [--json]
+                            list open comment threads (--all adds resolved ones)
+  artifacta threads wait <slug> [--since <cursor>] [--timeout <seconds>] [--json]
+                            wait for new comments; exits 2 if there are none in time
+  artifacta threads reply <slug> <thread> <text> [--resolve]
+                            answer a thread; --via <name> or $ARTIFACTA_AGENT names your tool
+  artifacta threads ack|resolve|reopen <slug> <thread>
+                            say you are on it, close a thread, or open it again
   artifacta sa create|list|disable [<name>]
   artifacta sa key create|list|revoke <name> ...
                             manage service accounts and their API keys (admins only;
@@ -140,6 +151,8 @@ func dispatch(args []string) error {
 		return label(args[1:])
 	case "edit":
 		return edit(args[1:])
+	case "threads", "thread":
+		return threads(args[1:])
 	case "comment":
 		return comment(args[1:])
 	case "sa", "serviceaccount", "serviceaccounts":
@@ -486,6 +499,7 @@ func publish(args []string) error {
 	// Parse an optional `--update <slug>` flag; it may appear before or after the
 	// file path. Everything else is treated as the positional <file> argument.
 	var updateSlug, path, description, vis string
+	var from int
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--visibility" || args[i] == "--vis" {
 			if i+1 >= len(args) {
@@ -496,6 +510,18 @@ func publish(args []string) error {
 				return err
 			}
 			vis = v
+			i++
+			continue
+		}
+		if args[i] == "--from" {
+			n, err := 0, error(nil)
+			if i+1 < len(args) {
+				n, err = strconv.Atoi(strings.TrimPrefix(args[i+1], "v"))
+			}
+			if err != nil || n < 1 {
+				return fmt.Errorf("usage: artifacta publish --update <slug> --from <version you started from> <file>")
+			}
+			from = n
 			i++
 			continue
 		}
@@ -520,7 +546,10 @@ func publish(args []string) error {
 		}
 	}
 	if path == "" {
-		return fmt.Errorf("usage: artifacta publish [--update <slug>] [--description <text>] [--visibility <level>] <file>")
+		return fmt.Errorf("usage: artifacta publish [--update <slug> [--from <version>]] [--description <text>] [--visibility <level>] <file>")
+	}
+	if from != 0 && updateSlug == "" {
+		return fmt.Errorf("--from only applies with --update <slug>")
 	}
 	if updateSlug != "" && vis != "" {
 		// A new version inherits the artifact's visibility; changing it is a
@@ -542,7 +571,7 @@ func publish(args []string) error {
 		if err != nil {
 			return err
 		}
-		n, link, err := addVersionRemote(c.BaseURL, token, updateSlug, path)
+		n, link, err := addVersionRemote(c.BaseURL, token, updateSlug, path, from)
 		if err != nil {
 			return err
 		}
@@ -684,22 +713,38 @@ func visibilityProto(level string) artifactav1.Visibility {
 
 // addVersionRemote POSTs the file at path to <baseURL>/artifacts/<slug>/versions
 // with `Authorization: Bearer <token>` and returns the new version number and
-// URL from the JSON response {slug, version, url}. Mirrors publishRemote and is
-// unit-testable against an httptest.Server.
-func addVersionRemote(baseURL, token, slug, path string) (int, string, error) {
+// URL from the JSON response {slug, version, url}. A non-zero from makes the server
+// refuse unless that version is still the latest (spec 48). Mirrors publishRemote
+// and is unit-testable against an httptest.Server.
+func addVersionRemote(baseURL, token, slug, path string, from int) (int, string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, "", err
 	}
 	defer f.Close()
 
-	endpoint := remoteURL(baseURL, "/artifacts/"+url.PathEscape(slug)+"/versions")
+	route := "/artifacts/" + url.PathEscape(slug) + "/versions"
+	if from != 0 {
+		route += "/from/" + strconv.Itoa(from)
+	}
+	endpoint := remoteURL(baseURL, route)
 	var out struct {
 		Slug    string `json:"slug"`
 		Version int    `json:"version"`
 		URL     string `json:"url"`
 	}
 	if err := doRemote(http.MethodPost, endpoint, token, contentTypeForPath(path), f, http.StatusCreated, &out); err != nil {
+		var se *statusError
+		if from != 0 && errors.As(err, &se) && se.code == http.StatusConflict {
+			var c struct {
+				Current int `json:"current_version"`
+			}
+			_ = json.Unmarshal([]byte(se.body), &c)
+			return 0, "", fmt.Errorf("not published: someone published v%d after the v%d you started from. Bring their changes into your file, then publish with --from %d", c.Current, from, c.Current)
+		}
+		if from != 0 {
+			err = explainMissingThreads(baseURL, err)
+		}
 		return 0, "", fmt.Errorf("add-version failed: %w", err)
 	}
 	return out.Version, out.URL, nil

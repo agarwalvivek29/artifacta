@@ -2,6 +2,35 @@
 
 All notable changes to ArtifactA are documented here. Versions follow [SemVer](https://semver.org).
 
+## 0.3.1 — 2026-12-16
+
+Console only. The API, CLI commands and data are unchanged, apart from one line added to `artifacta --help`.
+
+### Added
+
+- **Docs inside ArtifactA, at `/docs`** (#55). Every deployment serves its own user docs:
+  - **Pages:** overview, install and sign in, publishing, viewing and versions, sharing, comments,
+    file types, AI assistants, service accounts, CLI reference, HTTP API, troubleshooting,
+    self-hosting, and this changelog.
+  - **Your server's URL:** commands show the deployment's own address.
+  - **Finding your way:** search and an "On this page" list.
+  - **Signed out:** the docs work without signing in.
+  - **Where to find them:** the header, the account menu and the sign-in page link here, and
+    `artifacta --help` prints the address.
+- **A Back button in the artifact viewer.** It returns to the page you came from, or to the
+  dashboard.
+
+### Changed
+
+- **New colours: "Cobalt & Ink".** Cool paper, navy ink and a cobalt accent replace the warm-paper
+  look, in light and dark. Artifacts keep their own colours.
+- **The Share dialog works like Google Drive's.**
+  - **Layout:** add people by email, see who has access, and choose General access: Restricted,
+    Everyone in your organization, or Anyone with the link.
+  - **No Save step:** each change applies as soon as you make it.
+  - **Site address:** with Anyone with the link on a deployment with subdomain hosting, a Site
+    address section shows the artifact's subdomain, with Copy and a custom-name field.
+
 ## 0.3.0 — 2026-12-16
 
 A new web console. The API, `/raw` links, subdomains and the CLI are unchanged, so 0.2.x CLIs keep

@@ -2,6 +2,44 @@
 
 All notable changes to ArtifactA are documented here. Versions follow [SemVer](https://semver.org).
 
+## 0.3.0 — 2026-12-16
+
+A new web console. The API, `/raw` links, subdomains and the CLI are unchanged, so 0.2.x CLIs keep
+working against a 0.3.0 deployment.
+
+### Added
+
+- **New console, built in React and embedded in the server binary** (ADR-0030, spec 46). It
+  replaces the server-rendered dashboard, viewer and sign-in pages. There is still one binary and
+  one image, and there are no new routes or infrastructure.
+- **Warm-paper redesign with dark mode.** Light, dark or follow-the-system, from the profile menu.
+  The dashboard has a Library sidebar (All, Mine, Shared with me, Across org), card and list views,
+  search and live previews. The viewer, sign-in, Share, Upload, Edit and New version dialogs are
+  redesigned to match.
+- **Comments beside the text they are about.** Commented text is highlighted in the artifact, and
+  each discussion sits in the right margin at the same height, stacking downward when two would
+  overlap. Only the discussion you open expands. Start one by selecting text, or with the comment
+  button beside any paragraph, heading, list item or table cell. On narrow screens, a count bubble
+  opens the discussion just under its text. The header's "N open" button lists every discussion,
+  including resolved ones, comments on the whole artifact, and ones whose text is no longer there.
+- **Each file type renders properly in the viewer.** HTML, React, Mermaid and Markdown open in the
+  sandboxed frame as before. Images are shown directly, PDFs render page by page with a bundled
+  pdf.js, CSV shows as a table, and other text files as plain text instead of being treated as
+  HTML.
+
+### Changed
+
+- Local single-token mode (no OIDC): `/login` shows a token form, and a token is only accepted
+  after the server checks it.
+- Version metadata (`GET /artifacts/{slug}`) includes each version's `content_type`.
+
+### Upgrade notes
+
+- Comments on PDFs and images apply to the whole file for now. Pins on a page or an area come with
+  threads in 0.4.0.
+- Building from source now needs Node and pnpm to build the console
+  (`scripts/build-console.sh`). The Docker build and the release workflow do this for you.
+
 ## 0.2.1 — 2026-11-13
 
 CLI only; the server is unchanged, so a 0.2.0 deployment works with this CLI.

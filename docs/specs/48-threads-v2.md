@@ -74,12 +74,12 @@ Each phase ships on its own and leaves the product working. UI phases need appro
 - [ ] Access matrix, for every thread route:
 
       | Caller | Read | Write | Resolve, reopen | Acknowledge |
-              |---|---|---|---|---|
-              | Cannot view (signed in or not) | 404 | 404 | 404 | 404 |
-              | Can view, not signed in (LINK) | 200 | 401 | 401 | 401 |
-              | Can view, signed in | 200 | 201 | 403 | 403 |
-              | Thread author | 200 | 201 | 200 | 403 |
-              | Artifact owner | 200 | 201 | 200 | 200 |
+                  |---|---|---|---|---|
+                  | Cannot view (signed in or not) | 404 | 404 | 404 | 404 |
+                  | Can view, not signed in (LINK) | 200 | 401 | 401 | 401 |
+                  | Can view, signed in | 200 | 201 | 403 | 403 |
+                  | Thread author | 200 | 201 | 200 | 403 |
+                  | Artifact owner | 200 | 201 | 200 | 200 |
 
 - [ ] Given a waiting request, when a person comments on any 0.4 replica, then it returns within 5 s
       with the changed threads and a new cursor.

@@ -21,6 +21,8 @@ COPY packages/schema/package.json ./packages/schema/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY packages/schema/generated/ts ./packages/schema/generated/ts
 COPY apps/artifacta-console ./apps/artifacta-console
+# The docs' changelog page is built from the repo-root CHANGELOG.md.
+COPY CHANGELOG.md ./
 RUN pnpm --filter artifacta-console build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build

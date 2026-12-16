@@ -12,25 +12,6 @@ export function normalizeVis(v: unknown): Visibility {
     : "private";
 }
 
-export const VIS_COPY: Record<Visibility, { label: string; desc: string }> = {
-  private: {
-    label: "Private",
-    desc: "Only you can open it. This is the default for every new artifact.",
-  },
-  invited: {
-    label: "Invited",
-    desc: "You plus the people you invite by email. Everyone signs in first.",
-  },
-  org: {
-    label: "Org",
-    desc: "Anyone in your organization who is signed in can open it. Listed on everyone's dashboard.",
-  },
-  link: {
-    label: "Link",
-    desc: "Unlisted: anyone on the VPN with the link can open it, no login needed. Not shown on anyone else's dashboard or in search.",
-  },
-};
-
 const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const RESERVED = new Set([
   "www",
@@ -77,3 +58,32 @@ export function checkLabel(raw: string, current: string): LabelState {
 }
 
 export const validEmail = (e: string) => EMAIL_RE.test(e.trim());
+
+// Google-style sharing: General access plus the people with access. Each
+// change in the dialog applies at once.
+
+/** What the "General access" menu offers. Restricted = private or invited. */
+export type GeneralAccess = "restricted" | "org" | "link";
+
+export function generalFrom(v: Visibility): GeneralAccess {
+  return v === "org" || v === "link" ? v : "restricted";
+}
+
+/** Restricted means invited when anyone besides the owner has access, else private. */
+export function visibilityFor(
+  g: GeneralAccess,
+  peopleCount: number,
+): Visibility {
+  if (g === "restricted") return peopleCount > 0 ? "invited" : "private";
+  return g;
+}
+
+export type SharePerson = { id: string; email: string };
+
+/** Splits pasted or typed text into emails ("a@x.com, b@y.com"). */
+export function splitEmails(raw: string): string[] {
+  return raw
+    .split(/[\s,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}

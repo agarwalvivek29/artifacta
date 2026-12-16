@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package artifacta.v1;
+
+import "artifacta/v1/artifact.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1;artifactav1";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Threads v2 (spec 48, ADR-0032).
+//
+// A thread IS a root Comment: same id, and Comment stays the only authority on
+// what was said and whether it is resolved. The records below only add facts.
+// Never add a field to Comment, Artifact or ArtifactVersion for this: 0.3.0
+// rejects stored records with unknown fields, so a new field there would break
+// a rollback.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── stored records ──────────────────────────────────────────────────────────
+
+// Thread adds who and when to a root comment. Optional: a thread without this
+// record is complete. The resolved_* facts are meaningful only while
+// Comment.resolved is true.
+message Thread {
+  string id = 1; // the root comment's id
+  string slug = 2;
+  string resolved_by_sub = 3;
+  string resolved_by_email = 4;
+  google.protobuf.Timestamp resolved_at = 5;
+  // Acknowledged means "seen, working on it". Cleared when the thread reopens.
+  string acknowledged_by_sub = 6;
+  string acknowledged_by_email = 7;
+  string acknowledged_via = 8;
+  google.protobuf.Timestamp acknowledged_at = 9;
+}
+
+// CommentMeta adds facts about one comment that Comment itself cannot carry.
+message CommentMeta {
+  string comment_id = 1;
+  string slug = 2;
+  // via is the tool the author says they used, e.g. "claude-code". Agents ride a
+  // person's session, so this is the only way to tell them apart. Self-declared
+  // and display-only: never use it to allow anything.
+  string via = 3;
+}
+
+enum ThreadEventType {
+  THREAD_EVENT_TYPE_UNSPECIFIED = 0;
+  THREAD_EVENT_TYPE_CREATED = 1;
+  THREAD_EVENT_TYPE_REPLIED = 2;
+  THREAD_EVENT_TYPE_RESOLVED = 3;
+  THREAD_EVENT_TYPE_REOPENED = 4;
+  THREAD_EVENT_TYPE_ACKNOWLEDGED = 5;
+}
+
+// ThreadEvent records one change, so a waiting client can ask "what happened
+// since?". Kept for a while, not forever; it is not an audit trail.
+message ThreadEvent {
+  // epoch is random and changes when the numbering starts over, so a cursor from
+  // before a restore or a migration is recognised as stale.
+  string epoch = 1;
+  // seq counts up from 1 within (slug, epoch), in commit order.
+  int64 seq = 2;
+  string slug = 3;
+  string thread_id = 4;
+  string comment_id = 5; // set for CREATED and REPLIED
+  ThreadEventType type = 6;
+  string actor_sub = 7;
+  string via = 8;
+  google.protobuf.Timestamp at = 9;
+}
+
+// ── API messages ────────────────────────────────────────────────────────────
+// Responses never carry subject ids: anyone with a LINK address can read them.
+
+message CommentView {
+  string id = 1;
+  string author_email = 2;
+  string via = 3;
+  string body = 4;
+  google.protobuf.Timestamp created_at = 5;
+  bool is_me = 6;
+}
+
+message ThreadView {
+  string id = 1;
+  // version the thread was started on.
+  int32 version = 2;
+  TextAnchor anchor = 3; // unset = about the whole page
+  // comments, oldest first. The first one starts the thread.
+  repeated CommentView comments = 4;
+  google.protobuf.Timestamp last_activity_at = 5;
+  bool resolved = 6;
+  string resolved_by = 7; // email; empty when unknown
+  google.protobuf.Timestamp resolved_at = 8;
+  string acknowledged_by = 9;
+  string acknowledged_via = 10;
+  google.protobuf.Timestamp acknowledged_at = 11;
+  // can_resolve: the caller may resolve or reopen this thread.
+  bool can_resolve = 12;
+}
+
+message ListThreadsResponse {
+  repeated ThreadView threads = 1;
+  // cursor to pass to the wait endpoint. Opaque.
+  string cursor = 2;
+  int32 latest_version = 3;
+}
+
+message WaitThreadsResponse {
+  // threads that changed, in full.
+  repeated ThreadView threads = 1;
+  string cursor = 2;
+  int32 latest_version = 3;
+  bool timed_out = 4;
+  // resync: the cursor is too old to continue from. List the threads again.
+  bool resync = 5;
+}
+
+message CreateThreadRequest {
+  string body = 1;
+  int32 version = 2; // 0 = latest
+  TextAnchor anchor = 3;
+  string via = 4;
+}
+
+message ReplyToThreadRequest {
+  string body = 1;
+  string via = 2;
+}
+
+// ThreadActionRequest is the optional body of resolve, reopen and acknowledge.
+message ThreadActionRequest {
+  string via = 1;
+}

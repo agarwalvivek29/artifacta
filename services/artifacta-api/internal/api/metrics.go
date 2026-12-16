@@ -19,6 +19,7 @@ type Metrics struct {
 	duration  *prometheus.HistogramVec
 	inFlight  prometheus.Gauge
 	saKeyAuth *prometheus.CounterVec
+	waits     prometheus.Gauge
 }
 
 // NewMetrics builds a private registry (not the global default, so tests and
@@ -50,7 +51,11 @@ func NewMetrics() *Metrics {
 			Help: "Service-account API key authentications by result (ok, unknown, revoked, expired, disabled, error).",
 		}, []string{"result"}),
 	}
-	reg.MustRegister(m.requests, m.duration, m.inFlight, m.saKeyAuth)
+	m.waits = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "artifacta_thread_waits",
+		Help: "Requests waiting for new comments.",
+	})
+	reg.MustRegister(m.requests, m.duration, m.inFlight, m.saKeyAuth, m.waits)
 	return m
 }
 
@@ -66,7 +71,19 @@ func (m *Metrics) observe(method, route, status string, seconds float64) {
 		return
 	}
 	m.requests.WithLabelValues(method, route, status).Inc()
-	m.duration.WithLabelValues(method, route).Observe(seconds)
+	if route != waitThreadsPath {
+		m.duration.WithLabelValues(method, route).Observe(seconds)
+	}
+}
+
+// waiting moves the count of waiting requests and takes them out of the
+// in-flight gauge, which the Observe middleware has already counted them in.
+func (m *Metrics) waiting(delta float64) {
+	if m == nil {
+		return
+	}
+	m.waits.Add(delta)
+	m.inFlight.Add(-delta)
 }
 
 // recordSAKeyAuth counts one API-key authentication attempt by its bounded

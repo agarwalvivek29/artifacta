@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	artifactav1 "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // VerifyChain checks the integrity of an ordered audit-event slice: for each row
@@ -77,7 +76,7 @@ func readAuditLog(dir string) ([]*artifactav1.AuditEvent, error) {
 			continue
 		}
 		ev := &artifactav1.AuditEvent{}
-		if err := protojson.Unmarshal(line, ev); err != nil {
+		if err := decode(line, ev); err != nil {
 			return nil, fmt.Errorf("malformed audit json: %w", err)
 		}
 		out = append(out, ev)

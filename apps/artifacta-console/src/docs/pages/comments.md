@@ -42,7 +42,7 @@ Comments can be up to 4,000 characters.
 
 Open a discussion to see its replies and the **Reply** box. Replies are one level deep: everyone replies to the discussion, not to each other's replies.
 
-The artifact's owner can **Resolve** a discussion once it is dealt with. A resolved discussion leaves the margin but stays in the **N open** list, marked as resolved. Only the owner can resolve.
+The artifact's owner can **Resolve** a discussion once it is dealt with. A resolved discussion leaves the margin but stays in the **N open** list, marked as resolved. In the viewer, only the owner can resolve. From the CLI or API, so can the person who started it.
 
 ## Narrow screens
 
@@ -82,6 +82,8 @@ artifacta comment resolve <slug> <comment-id>
 k3Jd9QpL2mXa7VtR  v2  priya@example.com [anchored]  The Q3 total looks off.
   ↳ Pq8sN1cW4yZe6HbU  v2  sam@example.com  Fixed in v3.
 ```
+
+To wait for feedback and answer it, use `artifacta threads`; see [Reviewing with an assistant](/docs/agents#reviewing-with-an-assistant).
 
 The CLI comments on the whole artifact. To attach a comment to specific text, use the HTTP API and send an `anchor` with the quoted text.
 

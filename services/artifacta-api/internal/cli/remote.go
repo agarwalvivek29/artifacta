@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,6 +107,16 @@ func fetchCLIConfig(baseURL string) (cliAuthConfig, error) {
 // single place request-building, the Bearer header, status checking, and error
 // decoding live — every remote CLI call routes through it. When out is non-nil
 // and the status matches wantStatus, the response body is decoded into it.
+// statusError is a response with an unexpected HTTP status.
+type statusError struct {
+	code       int
+	status     string
+	body       string
+	retryAfter time.Duration
+}
+
+func (e *statusError) Error() string { return e.status + ": " + e.body }
+
 func doRemote(method, endpoint, token, contentType string, body io.Reader, wantStatus int, out any) error {
 	req, err := http.NewRequest(method, endpoint, body)
 	if err != nil {
@@ -124,7 +135,11 @@ func doRemote(method, endpoint, token, contentType string, body io.Reader, wantS
 	defer resp.Body.Close()
 	if resp.StatusCode != wantStatus {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+		e := &statusError{code: resp.StatusCode, status: resp.Status, body: strings.TrimSpace(string(b))}
+		if n, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && n > 0 {
+			e.retryAfter = time.Duration(n) * time.Second
+		}
+		return e
 	}
 	if out != nil {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

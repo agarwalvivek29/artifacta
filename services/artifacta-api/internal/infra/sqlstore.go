@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	artifactav1 "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
@@ -76,7 +77,10 @@ func (auditRow) TableName() string { return "audit_events" }
 
 // ── store ───────────────────────────────────────────────────────────────────
 
-type SQLStore struct{ db *gorm.DB }
+type SQLStore struct {
+	db      *gorm.DB
+	writers chan struct{} // see WithArtifactLock
+}
 
 // NewSQLStore opens the postgres database at dsn and auto-migrates the schema.
 // AutoMigrate is additive (creates tables, adds missing columns/indexes) so an
@@ -92,10 +96,19 @@ func NewSQLStore(dsn string) (*SQLStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open postgres: %w", err)
 	}
-	if err := db.AutoMigrate(&artifactRow{}, &grantRow{}, &versionRow{}, &commentRow{}, &auditRow{}, &serviceAccountRow{}, &apiKeyRow{}); err != nil {
+	// Replicas start together on a rollout. Without a lock they race to create the
+	// same new table and all but one fail to start.
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended('artifacta:migrate', 0))").Error; err != nil {
+			return err
+		}
+		return tx.AutoMigrate(&artifactRow{}, &grantRow{}, &versionRow{}, &commentRow{}, &auditRow{}, &serviceAccountRow{}, &apiKeyRow{},
+			&threadRow{}, &commentMetaRow{}, &threadEventRow{})
+	})
+	if err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	return &SQLStore{db: db}, nil
+	return &SQLStore{db: db, writers: make(chan struct{}, maxArtifactWriters)}, nil
 }
 
 // isUniqueViolation reports whether err is a postgres unique-constraint violation
@@ -103,6 +116,44 @@ func NewSQLStore(dsn string) (*SQLStore, error) {
 func isUniqueViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+const (
+	// artifactLockTimeout bounds how long a writer waits for another writer of
+	// the same artifact, which may be uploading up to 25 MiB.
+	artifactLockTimeout = 60 * time.Second
+	// maxArtifactWriters caps how many writers per process hold or wait for an
+	// artifact lock. Each keeps a connection, and needs another one to write.
+	maxArtifactWriters = 16
+)
+
+// WithArtifactLock serialises fn per artifact across replicas. It holds a
+// transaction-scoped advisory lock rather than a row lock, because fn writes the
+// artifact row from other connections and would wait for itself. The lock goes
+// away with the connection if the process dies. Two slugs whose hashes collide
+// only wait for each other. It deliberately takes no request context: a client
+// that disconnects would end the transaction and free the lock while fn is still
+// writing. Returns domain.ErrBusy when the lock cannot be had in time.
+func (s *SQLStore) WithArtifactLock(slug string, fn func() error) error {
+	select {
+	case s.writers <- struct{}{}:
+		defer func() { <-s.writers }()
+	case <-time.After(artifactLockTimeout):
+		return domain.ErrBusy
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = %d", artifactLockTimeout.Milliseconds())).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "artifact:"+slug).Error; err != nil {
+			var pg *pgconn.PgError
+			if errors.As(err, &pg) && pg.Code == "55P03" { // lock_not_available
+				return domain.ErrBusy
+			}
+			return fmt.Errorf("lock artifact: %w", err)
+		}
+		return fn()
+	})
 }
 
 // ── artifacts ────────────────────────────────────────────────────────────────
@@ -133,7 +184,7 @@ func (s *SQLStore) GetArtifact(slug string) (*artifactav1.Artifact, bool, error)
 		return nil, false, err
 	}
 	a := &artifactav1.Artifact{}
-	if err := protojson.Unmarshal([]byte(row.Data), a); err != nil {
+	if err := decode([]byte(row.Data), a); err != nil {
 		return nil, false, err
 	}
 	return a, true, nil
@@ -147,7 +198,7 @@ func (s *SQLStore) listArtifacts(where string, args ...any) ([]*artifactav1.Arti
 	out := make([]*artifactav1.Artifact, 0, len(rows))
 	for _, r := range rows {
 		a := &artifactav1.Artifact{}
-		if err := protojson.Unmarshal([]byte(r.Data), a); err != nil {
+		if err := decode([]byte(r.Data), a); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -252,7 +303,7 @@ func (s *SQLStore) SearchArtifacts(q domain.SearchQuery) ([]*artifactav1.Artifac
 	out := make([]*artifactav1.Artifact, 0, len(rows))
 	for _, r := range rows {
 		a := &artifactav1.Artifact{}
-		if err := protojson.Unmarshal([]byte(r.Data), a); err != nil {
+		if err := decode([]byte(r.Data), a); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, a)
@@ -285,7 +336,7 @@ func (s *SQLStore) SetLabel(slug, label string) (bool, error) {
 			return e
 		}
 		a := &artifactav1.Artifact{}
-		if e := protojson.Unmarshal([]byte(row.Data), a); e != nil {
+		if e := decode([]byte(row.Data), a); e != nil {
 			return e
 		}
 		a.Label = label
@@ -337,7 +388,7 @@ func (s *SQLStore) Grants(slug string) ([]*artifactav1.Grant, error) {
 	out := make([]*artifactav1.Grant, 0, len(rows))
 	for _, r := range rows {
 		g := &artifactav1.Grant{}
-		if err := protojson.Unmarshal([]byte(r.Data), g); err != nil {
+		if err := decode([]byte(r.Data), g); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
@@ -371,7 +422,7 @@ func (s *SQLStore) Versions(slug string) ([]*artifactav1.ArtifactVersion, error)
 	out := make([]*artifactav1.ArtifactVersion, 0, len(rows))
 	for _, r := range rows {
 		v := &artifactav1.ArtifactVersion{}
-		if err := protojson.Unmarshal([]byte(r.Data), v); err != nil {
+		if err := decode([]byte(r.Data), v); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -390,7 +441,7 @@ func (s *SQLStore) GetVersion(slug string, n int32) (*artifactav1.ArtifactVersio
 		return nil, false, err
 	}
 	v := &artifactav1.ArtifactVersion{}
-	if err := protojson.Unmarshal([]byte(row.Data), v); err != nil {
+	if err := decode([]byte(row.Data), v); err != nil {
 		return nil, false, err
 	}
 	return v, true, nil
@@ -414,7 +465,7 @@ func (s *SQLStore) Comments(slug string) ([]*artifactav1.Comment, error) {
 	out := make([]*artifactav1.Comment, 0, len(rows))
 	for _, r := range rows {
 		c := &artifactav1.Comment{}
-		if err := protojson.Unmarshal([]byte(r.Data), c); err != nil {
+		if err := decode([]byte(r.Data), c); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -423,32 +474,6 @@ func (s *SQLStore) Comments(slug string) ([]*artifactav1.Comment, error) {
 		return out[i].GetCreatedAt().AsTime().Before(out[j].GetCreatedAt().AsTime())
 	})
 	return out, nil
-}
-
-func (s *SQLStore) ResolveComment(slug, id string) (bool, error) {
-	var found bool
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var row commentRow
-		e := tx.First(&row, "slug = ? AND id = ?", slug, id).Error
-		if errors.Is(e, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		c := &artifactav1.Comment{}
-		if e := protojson.Unmarshal([]byte(row.Data), c); e != nil {
-			return e
-		}
-		c.Resolved = true
-		data, e := protojson.Marshal(c)
-		if e != nil {
-			return e
-		}
-		found = true
-		return tx.Model(&commentRow{}).Where("id = ?", id).Update("data", string(data)).Error
-	})
-	return found, err
 }
 
 // ── audit (hash-chained) ─────────────────────────────────────────────────────
@@ -510,7 +535,7 @@ func (s *SQLStore) AuditEvents() ([]*artifactav1.AuditEvent, error) {
 	out := make([]*artifactav1.AuditEvent, 0, len(rows))
 	for _, r := range rows {
 		ev := &artifactav1.AuditEvent{}
-		if err := protojson.Unmarshal([]byte(r.Data), ev); err != nil {
+		if err := decode([]byte(r.Data), ev); err != nil {
 			return nil, err
 		}
 		out = append(out, ev)

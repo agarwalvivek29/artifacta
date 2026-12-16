@@ -1,11 +1,14 @@
 package infra_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/api"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/infra"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -266,12 +270,15 @@ func runStoreConformance(t *testing.T, st api.Store) {
 	if err != nil || len(cs) != 1 || cs[0].GetBody() != "hi" || cs[0].GetResolved() {
 		t.Fatalf("Comments = %v (err %v)", cs, err)
 	}
-	if found, err := st.ResolveComment(slug, cid); err != nil || !found {
-		t.Fatalf("ResolveComment = %v,%v want true", found, err)
+	if found, err := st.UpdateThread(slug, cid, &artifactav1.ThreadEvent{Slug: slug}, func(root *artifactav1.Comment, _ *artifactav1.Thread) error {
+		root.Resolved = true
+		return nil
+	}); err != nil || !found {
+		t.Fatalf("UpdateThread = %v,%v want true", found, err)
 	}
 	cs, _ = st.Comments(slug)
 	if !cs[0].GetResolved() {
-		t.Fatal("comment not resolved after ResolveComment")
+		t.Fatal("comment not resolved after UpdateThread")
 	}
 
 	// Audit hash chain: seq increments by 1 and prev_hash links (relative, so it
@@ -347,12 +354,200 @@ func runAppendRawConformance(t *testing.T, st api.Store) {
 	}
 }
 
+// runLockConformance checks WithArtifactLock: one holder per artifact, Store calls
+// allowed inside, other artifacts unaffected, and released after an error.
+func runLockConformance(t *testing.T, st api.Store) {
+	t.Helper()
+	slug := "lock-" + domain.NewSlug()
+	if err := st.PutArtifact(&artifactav1.Artifact{Slug: slug, OwnerSub: "o", LatestVersion: 0, CreatedAt: timestamppb.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	const n = 20
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := st.WithArtifactLock(slug, func() error {
+				a, _, err := st.GetArtifact(slug)
+				if err != nil {
+					return err
+				}
+				a.LatestVersion++
+				return st.PutArtifact(a)
+			})
+			if err != nil {
+				t.Errorf("WithArtifactLock: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if a, _, _ := st.GetArtifact(slug); a.GetLatestVersion() != n {
+		t.Errorf("lost updates under the lock: got %d, want %d", a.GetLatestVersion(), n)
+	}
+
+	boom := errors.New("boom")
+	if err := st.WithArtifactLock(slug, func() error { return boom }); !errors.Is(err, boom) {
+		t.Errorf("fn's error must be returned, got %v", err)
+	}
+	// Holding one artifact's lock must not block another's, and an error above
+	// must have released this one.
+	err := st.WithArtifactLock(slug, func() error {
+		done := make(chan error, 1)
+		go func() { done <- st.WithArtifactLock("other-"+slug, func() error { return nil }) }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			return errors.New("another artifact's lock was blocked")
+		}
+	})
+	if err != nil {
+		t.Errorf("independent locks: %v", err)
+	}
+}
+
+// runThreadConformance checks threads v2 storage (ADR-0032) on both backends.
+func runThreadConformance(t *testing.T, st api.Store) {
+	t.Helper()
+	slug := "thr-" + domain.NewSlug()
+	root := &artifactav1.Comment{Id: "r-" + domain.NewSlug(), Slug: slug, Version: 1, AuthorSub: "a", Body: "root", CreatedAt: timestamppb.Now()}
+	reply := &artifactav1.Comment{Id: "p-" + domain.NewSlug(), Slug: slug, Version: 1, AuthorSub: "b", Body: "reply", ParentId: root.GetId(), CreatedAt: timestamppb.Now()}
+	ev := func(typ artifactav1.ThreadEventType) *artifactav1.ThreadEvent {
+		return &artifactav1.ThreadEvent{Slug: slug, ThreadId: root.GetId(), Type: typ, ActorSub: "a", At: timestamppb.Now()}
+	}
+	start, err := st.LatestEventCursor(slug)
+	if err != nil || start.String() != "0:0" {
+		t.Fatalf("cursor before any event: %q %v", start, err)
+	}
+	if err := st.RecordComment(root, nil, ev(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_CREATED)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordComment(reply, &artifactav1.CommentMeta{CommentId: reply.GetId(), Slug: slug, Via: "bot"}, ev(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_REPLIED)); err != nil {
+		t.Fatal(err)
+	}
+	if ms, _ := st.CommentMetas(slug); len(ms) != 1 || ms[0].GetVia() != "bot" || ms[0].GetCommentId() != reply.GetId() {
+		t.Fatalf("comment metas: %v", ms)
+	}
+	evs, ok, err := st.EventsSince(slug, start)
+	if err != nil || !ok || len(evs) != 2 || evs[0].GetSeq() != 1 || evs[1].GetSeq() != 2 || evs[0].GetEpoch() == "" || evs[0].GetEpoch() != evs[1].GetEpoch() {
+		t.Fatalf("events since start: %v ok=%v err=%v", evs, ok, err)
+	}
+
+	// A change, then a no-op, then a failed change: only the first leaves a trace.
+	resolve := func(c *artifactav1.Comment, th *artifactav1.Thread) error {
+		if c.GetResolved() {
+			return domain.ErrNoChange
+		}
+		c.Resolved, th.ResolvedByEmail = true, "a@x"
+		return nil
+	}
+	for range 2 {
+		if found, err := st.UpdateThread(slug, root.GetId(), ev(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_RESOLVED), resolve); !found || err != nil {
+			t.Fatalf("resolve: %v %v", found, err)
+		}
+	}
+	boom := errors.New("boom")
+	if _, err := st.UpdateThread(slug, root.GetId(), ev(0), func(c *artifactav1.Comment, th *artifactav1.Thread) error {
+		c.Resolved, th.ResolvedByEmail = false, "evil"
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatalf("fn's error must be returned, got %v", err)
+	}
+	if ths, _ := st.Threads(slug); len(ths) != 1 || ths[0].GetResolvedByEmail() != "a@x" {
+		t.Fatalf("threads: %v", ths)
+	}
+	cs, _ := st.Comments(slug)
+	if len(cs) != 2 || !cs[0].GetResolved() || cs[1].GetResolved() || cs[0].GetBody() != "root" {
+		t.Fatalf("comments after resolve: %v", cs)
+	}
+	cur := domain.EventCursor{Epoch: evs[1].GetEpoch(), Seq: 2}
+	if evs, ok, _ := st.EventsSince(slug, cur); !ok || len(evs) != 1 || evs[0].GetType() != artifactav1.ThreadEventType_THREAD_EVENT_TYPE_RESOLVED {
+		t.Fatalf("events since 2: %v ok=%v", evs, ok)
+	}
+	// A reply, another artifact's thread and an unknown id are not threads here.
+	for _, miss := range [][2]string{{slug, reply.GetId()}, {"other", root.GetId()}, {slug, "nope"}} {
+		if found, err := st.UpdateThread(miss[0], miss[1], ev(0), resolve); found || err != nil {
+			t.Errorf("UpdateThread(%v) = %v, %v; want not found", miss, found, err)
+		}
+	}
+	// Cursors that cannot be continued.
+	for _, c := range []domain.EventCursor{{Epoch: "other", Seq: 2}, {Epoch: cur.Epoch, Seq: 99}} {
+		if _, ok, err := st.EventsSince(slug, c); ok || err != nil {
+			t.Errorf("EventsSince(%v) = ok %v, %v; want not continuable", c, ok, err)
+		}
+	}
+
+	// Writers racing while a reader follows along: the reader must see every event
+	// once, in order. With plain auto-increment numbers it would miss some.
+	const writers, each = 8, 15
+	var wg sync.WaitGroup
+	for range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range each {
+				c := &artifactav1.Comment{Id: domain.NewSlug(), Slug: slug, Version: 1, ParentId: root.GetId(), Body: "x", CreatedAt: timestamppb.Now()}
+				if err := st.RecordComment(c, nil, ev(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_REPLIED)); err != nil {
+					t.Error(err)
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	pos, seen, last := domain.EventCursor{Epoch: cur.Epoch, Seq: 3}, 0, false
+	for !last {
+		select {
+		case <-done:
+			last = true
+		default:
+		}
+		evs, ok, err := st.EventsSince(slug, pos)
+		if err != nil || !ok {
+			t.Fatalf("following: ok=%v err=%v", ok, err)
+		}
+		for _, e := range evs {
+			if e.GetSeq() != pos.Seq+1 {
+				t.Fatalf("gap: %d after %d", e.GetSeq(), pos.Seq)
+			}
+			pos.Seq = e.GetSeq()
+			seen++
+		}
+	}
+	if seen != writers*each {
+		t.Errorf("reader saw %d events, want %d", seen, writers*each)
+	}
+
+	// An event recorded while the artifact's lock is held must not wait for it.
+	fin := make(chan error, 1)
+	go func() {
+		fin <- st.WithArtifactLock(slug, func() error {
+			_, err := st.UpdateThread(slug, root.GetId(), ev(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_REOPENED), func(c *artifactav1.Comment, _ *artifactav1.Thread) error { c.Resolved = false; return nil })
+			return err
+		})
+	}()
+	select {
+	case err := <-fin:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("deadlock: an event under the artifact lock waits for itself")
+	}
+	if cs, _ := st.Comments(slug); cs[0].GetResolved() {
+		t.Error("reopen did not clear resolved")
+	}
+}
+
 func TestFileStore_Conformance(t *testing.T) {
 	st, err := infra.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	runStoreConformance(t, st)
+	runLockConformance(t, st)
+	runThreadConformance(t, st)
 	runAppendRawConformance(t, st)
 	runServiceAccountConformance(t, st)
 }
@@ -369,8 +564,46 @@ func TestSQLStore_Conformance(t *testing.T) {
 		t.Fatalf("NewSQLStore: %v", err)
 	}
 	runStoreConformance(t, st)
+	runLockConformance(t, st)
+	runThreadConformance(t, st)
 	runAppendRawConformance(t, st)
 	runServiceAccountConformance(t, st)
+}
+
+// TestSQLStore_ReplicasStartTogether: every replica of a rollout that adds tables
+// must come up, on an empty database as well as an old one.
+func TestSQLStore_ReplicasStartTogether(t *testing.T) {
+	dsn := os.Getenv("ARTIFACTA_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set ARTIFACTA_TEST_DATABASE_URL to run the postgres conformance suite")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	schema := fmt.Sprintf("together_%d", time.Now().UnixNano())
+	if _, err := conn.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE") }()
+
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := infra.NewSQLStore(dsn + sep + "search_path=" + schema); err != nil {
+				t.Errorf("a replica failed to start: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // runServiceAccountConformance checks service-account and API-key storage
@@ -502,4 +735,59 @@ func containsSlug(arts []*artifactav1.Artifact, slug string) bool {
 		}
 	}
 	return false
+}
+
+// TestStoredRecordsTolerateUnknownFields: this version must start and read on data
+// written by a newer one. 0.3.0 could not, which is why ADR-0032 exists.
+func TestStoredRecordsTolerateUnknownFields(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"artifacts.json":    `{"s":{"slug":"s","ownerSub":"o","fromTheFuture":1}}`,
+		"versions.json":     `[{"slug":"s","n":1,"fromTheFuture":{"a":1}}]`,
+		"comments.json":     `[{"id":"c","slug":"s","version":1,"body":"hi","fromTheFuture":"x"}]`,
+		"threads.json":      `[{"id":"c","slug":"s","fromTheFuture":[1]}]`,
+		"comment_meta.json": `[{"commentId":"c","slug":"s","via":"bot","fromTheFuture":true}]`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := infra.NewFileStore(dir)
+	if err != nil {
+		t.Fatalf("a newer version's data must not stop the store: %v", err)
+	}
+	if cs, _ := st.Comments("s"); len(cs) != 1 || cs[0].GetBody() != "hi" {
+		t.Errorf("comments: %v", cs)
+	}
+}
+
+// TestFileStoreThreadsPersist: facts survive a restart; events start a new epoch,
+// so an old cursor asks for a resync.
+func TestFileStoreThreadsPersist(t *testing.T) {
+	dir := t.TempDir()
+	st, err := infra.NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &artifactav1.Comment{Id: "c", Slug: "s", Version: 1, Body: "hi", CreatedAt: timestamppb.Now()}
+	if err := st.RecordComment(c, &artifactav1.CommentMeta{CommentId: "c", Slug: "s", Via: "bot"}, &artifactav1.ThreadEvent{Slug: "s", ThreadId: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutThread(&artifactav1.Thread{Id: "c", Slug: "s", AcknowledgedByEmail: "a@x"}); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := st.LatestEventCursor("s")
+
+	st, err = infra.NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ths, _ := st.Threads("s")
+	ms, _ := st.CommentMetas("s")
+	if len(ths) != 1 || ths[0].GetAcknowledgedByEmail() != "a@x" || len(ms) != 1 || ms[0].GetVia() != "bot" {
+		t.Errorf("lost on restart: %v %v", ths, ms)
+	}
+	if _, ok, _ := st.EventsSince("s", old); ok {
+		t.Error("a cursor from before the restart must not be continuable")
+	}
 }

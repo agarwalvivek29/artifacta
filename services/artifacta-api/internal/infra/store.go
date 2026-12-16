@@ -15,6 +15,7 @@ import (
 	artifactav1 "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1"
 	"github.com/agarwalvivek29/here.now/services/artifacta-api/internal/domain"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 // FileStore is a file-backed metadata + audit store for single-binary local
@@ -23,12 +24,17 @@ import (
 // Postgres is that adapter.
 type FileStore struct {
 	mu       sync.Mutex
+	locks    sync.Map // slug → *sync.Mutex, see WithArtifactLock
 	dir      string
 	arts     map[string]*artifactav1.Artifact
 	labels   map[string]string // custom subdomain label → slug (ADR-0017), derived from arts
 	grants   []*artifactav1.Grant
 	versions []*artifactav1.ArtifactVersion
 	comments []*artifactav1.Comment
+	// Threads v2 (ADR-0032): facts added to comments, keyed by comment id.
+	threads     map[string]*artifactav1.Thread
+	commentMeta map[string]*artifactav1.CommentMeta
+	events      map[string]*fileEvents // slug → recent thread events
 	// Service accounts and their keys (ADR-0028), indexed for O(1) auth lookups.
 	sas       map[string]*artifactav1.ServiceAccount // id → account
 	saByName  map[string]string                      // name → id
@@ -44,8 +50,13 @@ func NewFileStore(dir string) (*FileStore, error) {
 	}
 	s := &FileStore{dir: dir, arts: map[string]*artifactav1.Artifact{}, labels: map[string]string{},
 		sas: map[string]*artifactav1.ServiceAccount{}, saByName: map[string]string{},
-		keys: map[string]*artifactav1.ApiKey{}, keyByHash: map[string]string{}}
+		keys: map[string]*artifactav1.ApiKey{}, keyByHash: map[string]string{},
+		threads: map[string]*artifactav1.Thread{}, commentMeta: map[string]*artifactav1.CommentMeta{},
+		events: map[string]*fileEvents{}}
 	if err := s.load(); err != nil {
+		return nil, err
+	}
+	if err := s.loadThreads(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -67,7 +78,7 @@ func (s *FileStore) load() error {
 		}
 		for slug, msg := range raw {
 			a := &artifactav1.Artifact{}
-			if err := protojson.Unmarshal(msg, a); err != nil {
+			if err := decode(msg, a); err != nil {
 				return err
 			}
 			s.arts[slug] = a
@@ -80,7 +91,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			g := &artifactav1.Grant{}
-			if err := protojson.Unmarshal(msg, g); err != nil {
+			if err := decode(msg, g); err != nil {
 				return err
 			}
 			s.grants = append(s.grants, g)
@@ -93,7 +104,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			v := &artifactav1.ArtifactVersion{}
-			if err := protojson.Unmarshal(msg, v); err != nil {
+			if err := decode(msg, v); err != nil {
 				return err
 			}
 			s.versions = append(s.versions, v)
@@ -106,7 +117,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			c := &artifactav1.Comment{}
-			if err := protojson.Unmarshal(msg, c); err != nil {
+			if err := decode(msg, c); err != nil {
 				return err
 			}
 			s.comments = append(s.comments, c)
@@ -119,7 +130,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			sa := &artifactav1.ServiceAccount{}
-			if err := protojson.Unmarshal(msg, sa); err != nil {
+			if err := decode(msg, sa); err != nil {
 				return err
 			}
 			s.sas[sa.GetId()] = sa
@@ -133,7 +144,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			k := &artifactav1.ApiKey{}
-			if err := protojson.Unmarshal(msg, k); err != nil {
+			if err := decode(msg, k); err != nil {
 				return err
 			}
 			s.keys[k.GetId()] = k
@@ -146,7 +157,7 @@ func (s *FileStore) load() error {
 				continue
 			}
 			ev := &artifactav1.AuditEvent{}
-			if err := protojson.Unmarshal(line, ev); err != nil {
+			if err := decode(line, ev); err != nil {
 				return err
 			}
 			s.last = ev.GetHash()
@@ -183,7 +194,11 @@ func (s *FileStore) SetLabel(slug, label string) (bool, error) {
 	if prev := a.GetLabel(); prev != "" && prev != label {
 		delete(s.labels, prev) // release the artifact's previous label
 	}
+	// Stored artifacts are never modified in place: the list methods hand out the
+	// stored pointers, and a reader may be encoding one right now.
+	a = proto.Clone(a).(*artifactav1.Artifact)
 	a.Label = label
+	s.arts[slug] = a
 	s.labels[label] = slug
 	return true, s.persistArtifacts()
 }
@@ -200,8 +215,19 @@ func (s *FileStore) SlugForLabel(label string) (string, bool, error) {
 func (s *FileStore) PutArtifact(a *artifactav1.Artifact) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.arts[a.GetSlug()] = a
+	s.arts[a.GetSlug()] = proto.Clone(a).(*artifactav1.Artifact)
 	return s.persistArtifacts()
+}
+
+// WithArtifactLock serialises fn per artifact. It is separate from mu, which
+// guards the in-memory maps and is taken by the Store methods fn calls. A single
+// process owns a file store, so an in-memory lock is enough.
+func (s *FileStore) WithArtifactLock(slug string, fn func() error) error {
+	l, _ := s.locks.LoadOrStore(slug, &sync.Mutex{})
+	m := l.(*sync.Mutex)
+	m.Lock()
+	defer m.Unlock()
+	return fn()
 }
 
 func (s *FileStore) persistArtifacts() error {
@@ -220,7 +246,10 @@ func (s *FileStore) GetArtifact(slug string) (*artifactav1.Artifact, bool, error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, ok := s.arts[slug]
-	return a, ok, nil
+	if !ok {
+		return nil, false, nil
+	}
+	return proto.Clone(a).(*artifactav1.Artifact), true, nil
 }
 
 // AllArtifacts returns every artifact regardless of owner/visibility/grant — the
@@ -490,21 +519,6 @@ func (s *FileStore) Comments(slug string) ([]*artifactav1.Comment, error) {
 		return out[i].GetCreatedAt().AsTime().Before(out[j].GetCreatedAt().AsTime())
 	})
 	return out, nil
-}
-
-// ResolveComment marks the comment with the given id on slug as resolved and
-// persists the change. The bool reports whether such a comment was found (a
-// miss is not an error).
-func (s *FileStore) ResolveComment(slug, id string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.comments {
-		if c.GetSlug() == slug && c.GetId() == id {
-			c.Resolved = true
-			return true, s.persistComments()
-		}
-	}
-	return false, nil
 }
 
 // Append writes one hash-chained, append-only audit row.

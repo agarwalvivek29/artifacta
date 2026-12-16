@@ -323,8 +323,9 @@ func TestEndToEndSearch(t *testing.T) {
 	if p := search(bob, "?q=budget"); !hasTitle(p, "Budget") || len(p.Items) != 1 {
 		t.Fatalf("bob ?q=budget = %+v, want just [Budget]", p.Items)
 	}
-	if p := search(bob, "?q=q3"); len(p.Items) != 0 {
-		t.Fatalf("bob ?q=q3 = %+v, want none (not shared with bob)", p.Items)
+	// The whole title: search also matches slugs, and a random slug can contain "q3".
+	if p := search(bob, "?q=q3deck"); len(p.Items) != 0 {
+		t.Fatalf("bob ?q=q3deck = %+v, want none (not shared with bob)", p.Items)
 	}
 	// bob can match Budget by its owner's email (alice published it).
 	if p := search(bob, "?email=user:alice@corp.example"); !hasTitle(p, "Budget") {

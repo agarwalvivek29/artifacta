@@ -12,7 +12,7 @@ ArtifactA is one program, `artifacta`. `artifacta serve` runs the server: the co
 - A host or cluster that can run a container (or the binary directly).
 - An OpenID Connect (OIDC) identity provider for sign-in, such as Okta, Keycloak, Google or Azure AD. Without one, the server runs in a single-user token mode meant only for trying it out.
 - Somewhere to keep data. To start, a local folder is enough. For production and more than one server instance, use Postgres and an S3-compatible bucket.
-- A TLS-terminating reverse proxy or load balancer in front. The server speaks plain HTTP on port 8080.
+- A TLS-terminating reverse proxy or load balancer in front. The server speaks plain HTTP on port 8080. Set its idle timeout above 55 seconds, so assistants can wait for comments.
 
 ArtifactA is designed to sit behind your organization's network perimeter, such as a VPN. Sign-in, per-artifact access checks and the audit log still apply on top.
 
@@ -56,7 +56,7 @@ docker run -d --name artifacta -p 8080:8080 \
 
 > **Warning:** Keep `ARTIFACTA_SESSION_SECRET` stable across restarts and identical on every instance. Generate it once and store it in your secret manager. Changing it signs everyone out.
 
-The image is distroless (no shell, no curl) and runs as a non-root user. For a container health check, run `/artifacta healthcheck`, which exits 0 when the server answers.
+The image is distroless (no shell, no curl) and runs as a non-root user. For a container health check, run `/artifacta healthcheck localhost:8080`, which exits 0 when the server answers. Without the address it checks `ARTIFACTA_BASE_URL`, which goes out through your proxy.
 
 ## Sign-in with OIDC
 

@@ -1447,6 +1447,11 @@ func serve() error {
 		IdleTimeout:       serveIdleTimeout,
 	}
 
+	// Waiting requests would otherwise hold the shutdown for up to 50 s.
+	draining := make(chan struct{})
+	srv.Draining = draining
+	httpSrv.RegisterOnShutdown(func() { close(draining) })
+
 	// Run the listener in the background and drain gracefully on SIGINT/SIGTERM so
 	// a rollout never cuts an in-flight publish or download mid-write.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

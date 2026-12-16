@@ -133,7 +133,7 @@ func TestVersionRoundTrip(t *testing.T) {
 
 // TestCommentRoundTrip verifies the comments store path (ADR-0014): comments
 // pinned to different versions round-trip, Comments returns them ascending by
-// created_at, ResolveComment flips resolved for the right id only, and all of it
+// created_at, UpdateThread flips resolved for the right id only, and all of it
 // reloads from disk into a fresh FileStore.
 func TestCommentRoundTrip(t *testing.T) {
 	dir := t.TempDir()
@@ -158,11 +158,12 @@ func TestCommentRoundTrip(t *testing.T) {
 	}
 
 	// Resolve one comment; the miss case must report found=false without error.
-	if found, err := s.ResolveComment("doc", "c-v1-a"); err != nil || !found {
-		t.Fatalf("ResolveComment(doc,c-v1-a): found=%v err=%v", found, err)
+	resolve := func(root *artifactav1.Comment, _ *artifactav1.Thread) error { root.Resolved = true; return nil }
+	if found, err := s.UpdateThread("doc", "c-v1-a", &artifactav1.ThreadEvent{Slug: "doc"}, resolve); err != nil || !found {
+		t.Fatalf("UpdateThread(doc,c-v1-a): found=%v err=%v", found, err)
 	}
-	if found, err := s.ResolveComment("doc", "nope"); err != nil || found {
-		t.Fatalf("ResolveComment(doc,nope): expected miss, found=%v err=%v", found, err)
+	if found, err := s.UpdateThread("doc", "nope", &artifactav1.ThreadEvent{Slug: "doc"}, resolve); err != nil || found {
+		t.Fatalf("UpdateThread(doc,nope): expected miss, found=%v err=%v", found, err)
 	}
 
 	// Fresh store over the same dir must reload the comments from disk.

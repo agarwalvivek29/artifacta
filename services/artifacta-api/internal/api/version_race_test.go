@@ -14,8 +14,8 @@ import (
 
 // addVersionBody appends payload as a new version and returns the status, the
 // assigned version number and the raw response body.
-func addVersionBody(h http.Handler, slug, query, payload string) (int, int32, string) {
-	req := httptest.NewRequest(http.MethodPost, "/artifacts/"+slug+"/versions"+query, strings.NewReader(payload))
+func addVersionBody(h http.Handler, slug, from, payload string) (int, int32, string) {
+	req := httptest.NewRequest(http.MethodPost, "/artifacts/"+slug+"/versions"+from, strings.NewReader(payload))
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -106,18 +106,18 @@ func TestMetadataEditsDoNotUndoAPublish(t *testing.T) {
 	}
 }
 
-// TestBaseVersionConflict: a publisher that says which version it started from
+// TestPublishFromVersion: a publisher that says which version it started from
 // is refused when someone else published since, and nothing is stored.
-func TestBaseVersionConflict(t *testing.T) {
+func TestPublishFromVersion(t *testing.T) {
 	owner := &artifactav1.Identity{Sub: "local:owner", Email: "owner@localhost"}
 	srv := newTestServer(t, t.TempDir(), fakeAuth{id: owner, ok: true})
 	h := srv.Routes()
 	slug := publishAs(t, h, "v1")
 
-	if code, v, body := addVersionBody(h, slug, "?base_version=1", "v2"); code != http.StatusCreated || v != 2 {
+	if code, v, body := addVersionBody(h, slug, "/from/1", "v2"); code != http.StatusCreated || v != 2 {
 		t.Fatalf("matching base: got %d v%d (%s)", code, v, body)
 	}
-	code, _, body := addVersionBody(h, slug, "?base_version=1", "late")
+	code, _, body := addVersionBody(h, slug, "/from/1", "late")
 	if code != http.StatusConflict {
 		t.Fatalf("stale base: got %d, want 409 (%s)", code, body)
 	}
@@ -131,7 +131,7 @@ func TestBaseVersionConflict(t *testing.T) {
 	if vs, _ := srv.Store.Versions(slug); len(vs) != 2 {
 		t.Fatalf("a refused publish stored a version: %d", len(vs))
 	}
-	for _, bad := range []string{"?base_version=x", "?base_version=0", "?base_version=-1"} {
+	for _, bad := range []string{"/from/x", "/from/0", "/from/-1"} {
 		if code, _, _ := addVersionBody(h, slug, bad, "x"); code != http.StatusBadRequest {
 			t.Errorf("%s: got %d, want 400", bad, code)
 		}

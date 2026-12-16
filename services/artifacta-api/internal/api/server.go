@@ -61,7 +61,23 @@ type Store interface {
 	// Comments (ADR-0014): view-gated, version-pinned review feedback.
 	AddComment(c *artifactav1.Comment) error
 	Comments(slug string) ([]*artifactav1.Comment, error)
-	ResolveComment(slug, id string) (bool, error)
+	// Threads v2 (ADR-0032). A thread is a root comment plus optional facts.
+	// RecordComment stores a comment, its extra facts (nil = none) and its event
+	// together. AddComment stores only the comment and is for migration.
+	RecordComment(c *artifactav1.Comment, meta *artifactav1.CommentMeta, ev *artifactav1.ThreadEvent) error
+	// UpdateThread runs fn on the thread started by comment id and saves what fn
+	// changed: root.resolved and anything in t. fn may return domain.ErrNoChange to
+	// write nothing. false = no such thread (unknown id, or a reply's).
+	UpdateThread(slug, id string, ev *artifactav1.ThreadEvent, fn func(root *artifactav1.Comment, t *artifactav1.Thread) error) (bool, error)
+	Threads(slug string) ([]*artifactav1.Thread, error)
+	CommentMetas(slug string) ([]*artifactav1.CommentMeta, error)
+	// PutThread and PutCommentMeta copy records as they are, for migration.
+	PutThread(t *artifactav1.Thread) error
+	PutCommentMeta(m *artifactav1.CommentMeta) error
+	// LatestEventCursor is the position after the newest thread event. EventsSince
+	// returns the events after cur, or false when some may have been missed.
+	LatestEventCursor(slug string) (domain.EventCursor, error)
+	EventsSince(slug string, cur domain.EventCursor) ([]*artifactav1.ThreadEvent, bool, error)
 	// AllArtifacts returns every artifact regardless of owner, visibility, or grant
 	// — the full, backend-agnostic enumeration (ADR-0026). There is no scoped
 	// alternative that yields all of them; used by `artifacta migrate`.
@@ -150,6 +166,13 @@ type Server struct {
 	SAAdminGroups []string
 	SAAdminEmails []string
 	SAKeyTTLs     []string
+	// Draining, when non-nil, is closed when the server starts shutting down, so
+	// waiting requests (spec 48) end at once instead of holding up the shutdown.
+	Draining <-chan struct{}
+	waits    waitLimiter
+	// waitPoll and waitBurst override the wait timings in tests.
+	waitPoll, waitBurst time.Duration
+
 	// LegacyUI serves the pre-0.3 server-rendered pages instead of the React
 	// console (ARTIFACTA_CONSOLE=legacy, spec 46 R18). A rollback switch for the
 	// 0.3.x line only; removed in 0.4.0.
@@ -274,6 +297,9 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("POST /artifacts", rateLimit(maxBytes(http.HandlerFunc(s.publish), maxPublishBytes), contentPerMinute))
 	// Versioned update (ADR-0013): owner-only append of a new immutable version.
 	mux.Handle("POST /artifacts/{slug}/versions", rateLimit(maxBytes(http.HandlerFunc(s.addVersion), maxPublishBytes), contentPerMinute))
+	// The same, but only if version n is still the latest (spec 48). It has its own
+	// path because older servers ignore unknown query parameters and would publish.
+	mux.Handle("POST /artifacts/{slug}/versions/from/{n}", rateLimit(maxBytes(http.HandlerFunc(s.addVersion), maxPublishBytes), contentPerMinute))
 	// Metadata (ADR-0013): authorized read of container + version list.
 	mux.Handle("GET /artifacts/{slug}", rateLimit(http.HandlerFunc(s.metadata), contentPerMinute))
 	// Caller's own artifacts (powers remote `artifacta ls`) and the authenticated
@@ -310,6 +336,15 @@ func (s *Server) Routes() http.Handler {
 	mux.Handle("POST /artifacts/{slug}/comments", rateLimit(http.HandlerFunc(s.addComment), contentPerMinute))
 	mux.Handle("GET /artifacts/{slug}/comments", rateLimit(http.HandlerFunc(s.listComments), contentPerMinute))
 	mux.Handle("POST /artifacts/{slug}/comments/{id}/resolve", rateLimit(http.HandlerFunc(s.resolveComment), contentPerMinute))
+
+	// Threads v2 (spec 48, ADR-0032): the same data as /comments, richer.
+	mux.Handle("GET /artifacts/{slug}/threads", s.limitPerPerson(s.listThreads))
+	mux.Handle("POST /artifacts/{slug}/threads", s.limitPerPerson(s.createThread))
+	mux.Handle("GET "+waitThreadsPath, s.limitPerPerson(s.waitThreads))
+	mux.Handle("POST /artifacts/{slug}/threads/{id}/comments", s.limitPerPerson(s.replyToThread))
+	mux.Handle("POST /artifacts/{slug}/threads/{id}/resolve", s.limitPerPerson(s.threadAction(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_RESOLVED)))
+	mux.Handle("POST /artifacts/{slug}/threads/{id}/reopen", s.limitPerPerson(s.threadAction(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_REOPENED)))
+	mux.Handle("POST /artifacts/{slug}/threads/{id}/acknowledge", s.limitPerPerson(s.threadAction(artifactav1.ThreadEventType_THREAD_EVENT_TYPE_ACKNOWLEDGED)))
 
 	// Subdomain hosting (ADR-0017): when RootDomain is configured, wrap the mux so
 	// a request to {slug|label}.{RootDomain} is rewritten to the canonical
@@ -862,7 +897,7 @@ func (s *Server) cliLoginConfig(w http.ResponseWriter, _ *http.Request) {
 // reason about compatibility (version floor + capability presence).
 const minCLIVersion = "0.0.1"
 
-var serverCapabilities = []string{"cli-login", "refresh-tokens", "artifact-list"}
+var serverCapabilities = []string{"cli-login", "refresh-tokens", "artifact-list", "threads-v1"}
 
 // version backs GET /version (unauthenticated): the deployed build version plus
 // the compatibility contract (oldest supported CLI + capability flags). The CLI's
@@ -1127,7 +1162,7 @@ func (s *Server) addVersion(w http.ResponseWriter, r *http.Request) {
 	// dashboard version-upload form. Gated to upload-created artifacts. The raw-body
 	// path below (CLI, Bearer) is unchanged.
 	if isMultipartForm(r) {
-		s.addVersionUpload(w, r, art, who)
+		s.addVersionUpload(w, r, art, who, base)
 		return
 	}
 
@@ -1180,16 +1215,17 @@ func (e *versionConflictError) Error() string {
 	return fmt.Sprintf("version conflict: the current version is %d", e.current)
 }
 
-// baseVersion reads the optional ?base_version= of a publish. 0 means the caller
-// did not say. It writes the 400 itself and returns false on a bad value.
+// baseVersion reads {n} from …/versions/from/{n}: the version the caller started
+// from. 0 on the plain route, where the caller did not say. It writes the 400
+// itself and returns false on a bad value.
 func baseVersion(w http.ResponseWriter, r *http.Request) (int32, bool) {
-	raw := r.URL.Query().Get("base_version")
+	raw := r.PathValue("n")
 	if raw == "" {
 		return 0, true
 	}
 	n, err := parseVersion(raw)
 	if err != nil {
-		http.Error(w, "bad base_version (want a version number, e.g. 3)", http.StatusBadRequest)
+		http.Error(w, "bad version (want a number, e.g. 3)", http.StatusBadRequest)
 		return 0, false
 	}
 	return n, true
@@ -1218,6 +1254,17 @@ func (s *Server) mutateArtifact(slug string, who *artifactav1.Identity, fn func(
 	return out, err
 }
 
+func (s *Server) blobExists(slug string, n int32) (bool, error) {
+	rc, err := s.Blob.Get(slug, n)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, rc.Close()
+}
+
 // writeMutationError maps a mutateArtifact error to a response.
 func (s *Server) writeMutationError(w http.ResponseWriter, r *http.Request, err error) {
 	var conflict *versionConflictError
@@ -1232,6 +1279,9 @@ func (s *Server) writeMutationError(w http.ResponseWriter, r *http.Request, err 
 			"message":         fmt.Sprintf("someone published v%d after the version you started from", conflict.current),
 			"current_version": conflict.current,
 		})
+	case errors.Is(err, domain.ErrBusy):
+		w.Header().Set("Retry-After", "10")
+		http.Error(w, "another publish to this artifact is still running", http.StatusServiceUnavailable)
 	default:
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 	}
@@ -1250,8 +1300,8 @@ func (s *Server) appendVersion(who *artifactav1.Identity, slug string, base int3
 		if base != 0 && base != art.GetLatestVersion() {
 			return &versionConflictError{current: art.GetLatestVersion()}
 		}
-		// Normally latest+1. A crash between AddVersion and PutArtifact leaves a
-		// stored version above latest; skip past it so it is never overwritten.
+		// Normally latest+1. A crash part-way through a publish leaves a version or
+		// just its bytes above latest; skip past them so they are never overwritten.
 		n = art.GetLatestVersion() + 1
 		versions, err := s.Store.Versions(slug)
 		if err != nil {
@@ -1259,6 +1309,16 @@ func (s *Server) appendVersion(who *artifactav1.Identity, slug string, base int3
 		}
 		for _, v := range versions {
 			n = max(n, v.GetN()+1)
+		}
+		for {
+			taken, err := s.blobExists(slug, n)
+			if err != nil {
+				return err
+			}
+			if !taken {
+				break
+			}
+			n++
 		}
 		if err := s.Blob.Put(slug, n, bytes.NewReader(bundled)); err != nil {
 			return err
@@ -1274,7 +1334,7 @@ func (s *Server) appendVersion(who *artifactav1.Identity, slug string, base int3
 	})
 	if err != nil {
 		var conflict *versionConflictError
-		if !errors.As(err, &conflict) && !errors.Is(err, errNotFound) {
+		if !errors.As(err, &conflict) && !errors.Is(err, errNotFound) && !errors.Is(err, domain.ErrBusy) {
 			s.audit(who, slug, artifactav1.AuditAction_AUDIT_ACTION_DENY, false)
 		}
 		return 0, err
@@ -1290,7 +1350,7 @@ func (s *Server) appendVersion(who *artifactav1.Identity, slug string, base int3
 // artifact itself must be upload-created (via_upload) — CLI/API artifacts are not
 // version-editable from the browser and return 409. Appends v(n+1) from the
 // uploaded file (server-decided content type) and redirects to the artifact (PRG).
-func (s *Server) addVersionUpload(w http.ResponseWriter, r *http.Request, art *artifactav1.Artifact, who *artifactav1.Identity) {
+func (s *Server) addVersionUpload(w http.ResponseWriter, r *http.Request, art *artifactav1.Artifact, who *artifactav1.Identity, base int32) {
 	if !s.UploadUI {
 		http.Error(w, "upload disabled", http.StatusBadRequest)
 		return
@@ -1333,7 +1393,7 @@ func (s *Server) addVersionUpload(w http.ResponseWriter, r *http.Request, art *a
 	}
 
 	bundled, storedCT, _, _ := render.Prepare(body, ct, render.Options{Egress: s.Egress})
-	if _, err := s.appendVersion(who, art.GetSlug(), 0, storedCT, "", bundled); err != nil {
+	if _, err := s.appendVersion(who, art.GetSlug(), base, storedCT, "", bundled); err != nil {
 		s.writeMutationError(w, r, err)
 		return
 	}
@@ -1879,29 +1939,14 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	text := strings.TrimSpace(body.Body)
-	if text == "" {
-		http.Error(w, "empty comment", http.StatusBadRequest)
-		return
-	}
-	if utf8.RuneCountInString(text) > maxCommentRunes {
-		http.Error(w, "comment too long", http.StatusBadRequest)
-		return
-	}
 	version := body.Version
 	if version <= 0 {
 		version = art.GetLatestVersion()
 	}
-
-	c := &artifactav1.Comment{
-		Id:          domain.NewSlug(),
-		Slug:        slug,
-		Version:     version,
-		AuthorSub:   who.GetSub(),
-		AuthorEmail: who.GetEmail(),
-		CreatedAt:   timestamppb.Now(),
-		Body:        text,
-		Resolved:    false,
+	c, problem := newComment(slug, version, who, body.Body)
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
 	}
 
 	// Replies (ADR-0016): a comment with parent_id is a reply within that thread.
@@ -1916,22 +1961,9 @@ func (s *Server) addComment(w http.ResponseWriter, r *http.Request) {
 		c.ParentId = pid
 		c.Version = parent.GetVersion()
 	} else if a := body.Anchor; a != nil {
-		// Optional text anchor (ADR-0015), roots only: stored verbatim as display
-		// metadata, never trusted for authz. A quote that is absent or over the cap
-		// yields a page-level note rather than a rejected request; context is
-		// bounded so a hostile client can't bloat storage through prefix/suffix.
-		q := strings.TrimSpace(a.Quote)
-		if q != "" && utf8.RuneCountInString(q) <= maxQuoteRunes {
-			c.Anchor = &artifactav1.TextAnchor{
-				Quote:  q,
-				Prefix: clampRunes(a.Prefix, maxAnchorContextRunes),
-				Suffix: clampRunes(a.Suffix, maxAnchorContextRunes),
-				Start:  a.Start,
-				End:    a.End,
-			}
-		}
+		c.Anchor = cleanAnchor(&artifactav1.TextAnchor{Quote: a.Quote, Prefix: a.Prefix, Suffix: a.Suffix, Start: a.Start, End: a.End})
 	}
-	if err := s.Store.AddComment(c); err != nil {
+	if err := s.recordComment(c, who, ""); err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
@@ -1982,17 +2014,14 @@ func (s *Server) listComments(w http.ResponseWriter, r *http.Request) {
 // non-owner or missing artifact). An unknown comment id is a 404. Responds 200.
 func (s *Server) resolveComment(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	if _, _, ok := s.ownedArtifact(w, r, slug); !ok {
+	_, who, ok := s.ownedArtifact(w, r, slug)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
 	// Resolve applies to a thread, i.e. a root comment. A reply id (or unknown id)
 	// is a not-leaking 404 (ADR-0016).
-	if _, ok := s.rootComment(slug, id); !ok {
-		http.NotFound(w, r)
-		return
-	}
-	found, err := s.Store.ResolveComment(slug, id)
+	found, err := s.resolveThread(slug, id, who, "")
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return

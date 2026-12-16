@@ -55,7 +55,7 @@ func (s *SQLStore) serviceAccountWhere(where string, arg any) (*artifactav1.Serv
 		return nil, false, err
 	}
 	sa := &artifactav1.ServiceAccount{}
-	if err := protojson.Unmarshal([]byte(row.Data), sa); err != nil {
+	if err := decode([]byte(row.Data), sa); err != nil {
 		return nil, false, err
 	}
 	return sa, true, nil
@@ -77,7 +77,7 @@ func (s *SQLStore) ListServiceAccounts() ([]*artifactav1.ServiceAccount, error) 
 	out := make([]*artifactav1.ServiceAccount, 0, len(rows))
 	for _, r := range rows {
 		sa := &artifactav1.ServiceAccount{}
-		if err := protojson.Unmarshal([]byte(r.Data), sa); err != nil {
+		if err := decode([]byte(r.Data), sa); err != nil {
 			return nil, err
 		}
 		out = append(out, sa)
@@ -99,7 +99,7 @@ func (s *SQLStore) DisableServiceAccount(name, bySub string, at time.Time) (bool
 			return err
 		}
 		sa := &artifactav1.ServiceAccount{}
-		if err := protojson.Unmarshal([]byte(row.Data), sa); err != nil {
+		if err := decode([]byte(row.Data), sa); err != nil {
 			return err
 		}
 		if sa.GetDisabledAt() != nil {
@@ -137,7 +137,7 @@ func (s *SQLStore) APIKeyByHash(hash string) (*artifactav1.ApiKey, bool, error) 
 		return nil, false, err
 	}
 	k := &artifactav1.ApiKey{}
-	if err := protojson.Unmarshal([]byte(row.Data), k); err != nil {
+	if err := decode([]byte(row.Data), k); err != nil {
 		return nil, false, err
 	}
 	return k, true, nil
@@ -151,7 +151,7 @@ func (s *SQLStore) ListAPIKeys(saID string) ([]*artifactav1.ApiKey, error) {
 	out := make([]*artifactav1.ApiKey, 0, len(rows))
 	for _, r := range rows {
 		k := &artifactav1.ApiKey{}
-		if err := protojson.Unmarshal([]byte(r.Data), k); err != nil {
+		if err := decode([]byte(r.Data), k); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -174,7 +174,7 @@ func (s *SQLStore) updateKey(where string, args []any, fn func(*artifactav1.ApiK
 			return err
 		}
 		k := &artifactav1.ApiKey{}
-		if err := protojson.Unmarshal([]byte(row.Data), k); err != nil {
+		if err := decode([]byte(row.Data), k); err != nil {
 			return err
 		}
 		if !fn(k) {

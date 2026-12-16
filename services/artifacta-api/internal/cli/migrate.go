@@ -207,6 +207,9 @@ func runMigrate(srcStore api.Store, srcBlob api.Blob, dstStore api.Store, dstBlo
 		if err := copyComments(srcStore, dstStore, slug, &cComment); err != nil {
 			return err
 		}
+		if err := copyThreadFacts(srcStore, dstStore, slug); err != nil {
+			return err
+		}
 
 		for _, v := range vs {
 			wrote, err := copyBlob(srcBlob, dstBlob, slug, v.GetN())
@@ -322,6 +325,31 @@ func copyComments(src, dst api.Store, slug string, c *counts) error {
 			return fmt.Errorf("artifact %q: comment %s: %w", slug, cm.GetId(), err)
 		}
 		c.copied++
+	}
+	return nil
+}
+
+// copyThreadFacts copies what threads v2 adds to comments (ADR-0032). Both writes
+// are upserts, so a resumed migration is safe. Events are not copied: waiting
+// clients are told to list again.
+func copyThreadFacts(src, dst api.Store, slug string) error {
+	threads, err := src.Threads(slug)
+	if err != nil {
+		return fmt.Errorf("artifact %q: read threads: %w", slug, err)
+	}
+	for _, t := range threads {
+		if err := dst.PutThread(t); err != nil {
+			return fmt.Errorf("artifact %q: thread %s: %w", slug, t.GetId(), err)
+		}
+	}
+	metas, err := src.CommentMetas(slug)
+	if err != nil {
+		return fmt.Errorf("artifact %q: read comment facts: %w", slug, err)
+	}
+	for _, m := range metas {
+		if err := dst.PutCommentMeta(m); err != nil {
+			return fmt.Errorf("artifact %q: comment facts %s: %w", slug, m.GetCommentId(), err)
+		}
 	}
 	return nil
 }

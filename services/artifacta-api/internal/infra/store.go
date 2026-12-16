@@ -31,6 +31,10 @@ type FileStore struct {
 	grants   []*artifactav1.Grant
 	versions []*artifactav1.ArtifactVersion
 	comments []*artifactav1.Comment
+	// Threads v2 (ADR-0032): facts added to comments, keyed by comment id.
+	threads     map[string]*artifactav1.Thread
+	commentMeta map[string]*artifactav1.CommentMeta
+	events      map[string]*fileEvents // slug → recent thread events
 	// Service accounts and their keys (ADR-0028), indexed for O(1) auth lookups.
 	sas       map[string]*artifactav1.ServiceAccount // id → account
 	saByName  map[string]string                      // name → id
@@ -46,8 +50,13 @@ func NewFileStore(dir string) (*FileStore, error) {
 	}
 	s := &FileStore{dir: dir, arts: map[string]*artifactav1.Artifact{}, labels: map[string]string{},
 		sas: map[string]*artifactav1.ServiceAccount{}, saByName: map[string]string{},
-		keys: map[string]*artifactav1.ApiKey{}, keyByHash: map[string]string{}}
+		keys: map[string]*artifactav1.ApiKey{}, keyByHash: map[string]string{},
+		threads: map[string]*artifactav1.Thread{}, commentMeta: map[string]*artifactav1.CommentMeta{},
+		events: map[string]*fileEvents{}}
 	if err := s.load(); err != nil {
+		return nil, err
+	}
+	if err := s.loadThreads(); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -69,7 +78,7 @@ func (s *FileStore) load() error {
 		}
 		for slug, msg := range raw {
 			a := &artifactav1.Artifact{}
-			if err := protojson.Unmarshal(msg, a); err != nil {
+			if err := decode(msg, a); err != nil {
 				return err
 			}
 			s.arts[slug] = a
@@ -82,7 +91,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			g := &artifactav1.Grant{}
-			if err := protojson.Unmarshal(msg, g); err != nil {
+			if err := decode(msg, g); err != nil {
 				return err
 			}
 			s.grants = append(s.grants, g)
@@ -95,7 +104,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			v := &artifactav1.ArtifactVersion{}
-			if err := protojson.Unmarshal(msg, v); err != nil {
+			if err := decode(msg, v); err != nil {
 				return err
 			}
 			s.versions = append(s.versions, v)
@@ -108,7 +117,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			c := &artifactav1.Comment{}
-			if err := protojson.Unmarshal(msg, c); err != nil {
+			if err := decode(msg, c); err != nil {
 				return err
 			}
 			s.comments = append(s.comments, c)
@@ -121,7 +130,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			sa := &artifactav1.ServiceAccount{}
-			if err := protojson.Unmarshal(msg, sa); err != nil {
+			if err := decode(msg, sa); err != nil {
 				return err
 			}
 			s.sas[sa.GetId()] = sa
@@ -135,7 +144,7 @@ func (s *FileStore) load() error {
 		}
 		for _, msg := range raw {
 			k := &artifactav1.ApiKey{}
-			if err := protojson.Unmarshal(msg, k); err != nil {
+			if err := decode(msg, k); err != nil {
 				return err
 			}
 			s.keys[k.GetId()] = k
@@ -148,7 +157,7 @@ func (s *FileStore) load() error {
 				continue
 			}
 			ev := &artifactav1.AuditEvent{}
-			if err := protojson.Unmarshal(line, ev); err != nil {
+			if err := decode(line, ev); err != nil {
 				return err
 			}
 			s.last = ev.GetHash()
@@ -510,21 +519,6 @@ func (s *FileStore) Comments(slug string) ([]*artifactav1.Comment, error) {
 		return out[i].GetCreatedAt().AsTime().Before(out[j].GetCreatedAt().AsTime())
 	})
 	return out, nil
-}
-
-// ResolveComment marks the comment with the given id on slug as resolved and
-// persists the change. The bool reports whether such a comment was found (a
-// miss is not an error).
-func (s *FileStore) ResolveComment(slug, id string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.comments {
-		if c.GetSlug() == slug && c.GetId() == id {
-			c.Resolved = true
-			return true, s.persistComments()
-		}
-	}
-	return false, nil
 }
 
 // Append writes one hash-chained, append-only audit row.

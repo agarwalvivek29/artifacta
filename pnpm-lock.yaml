@@ -89,6 +89,9 @@ importers:
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1
+      marked:
+        specifier: 15.0.12
+        version: 15.0.12
       typescript:
         specifier: ~5.7.3
         version: 5.7.3
@@ -2784,6 +2787,14 @@ packages:
         integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==,
       }
 
+  marked@15.0.12:
+    resolution:
+      {
+        integrity: sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA==,
+      }
+    engines: { node: ">= 18" }
+    hasBin: true
+
   math-intrinsics@1.1.0:
     resolution:
       {
@@ -5322,6 +5333,8 @@ snapshots:
   magic-string@0.30.21:
     dependencies:
       "@jridgewell/sourcemap-codec": 1.6.0
+
+  marked@15.0.12: {}
 
   math-intrinsics@1.1.0: {}
 

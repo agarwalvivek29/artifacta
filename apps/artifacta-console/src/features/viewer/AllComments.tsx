@@ -95,7 +95,8 @@ export function AllComments({
         {threads.length === 0 && (
           <p className={s.empty}>
             No comments on v{version} yet. Select text or hover a paragraph on
-            the page to comment on it.
+            the page to comment on it.{" "}
+            <a href="/docs/comments">How comments work</a>
           </p>
         )}
         {open.length > 0 && <ul>{open.map(row)}</ul>}

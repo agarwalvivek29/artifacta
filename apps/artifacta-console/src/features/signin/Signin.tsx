@@ -9,6 +9,9 @@ export function Signin() {
     <div className={s.page}>
       <header className={s.top}>
         <Brand />
+        <a className={s.docsLink} href="/docs">
+          Read the docs
+        </a>
       </header>
       <main className={s.main}>
         <section className={s.copy}>

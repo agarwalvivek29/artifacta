@@ -9,6 +9,7 @@ const paths = {
   copy: "M9 9h11v11H9zM6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.2-3.2",
   chevron: "M6 9l6 6 6-6",
+  back: "M19 12H5M11 18l-6-6 6-6",
   pencil: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
   close: "M6 6l12 12M18 6L6 18",
   comment: "M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.4A8 8 0 1 1 21 12Z",
@@ -24,6 +25,7 @@ const paths = {
   moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
   monitor: "M3 4h18v12H3zM8 20h8M12 16v4",
   file: "M14 3H6v18h12V7zM14 3v4h4",
+  book: "M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7",
   person:
     "M12 11.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8zM5 20a7 7 0 0 1 14 0",
 } as const;

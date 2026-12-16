@@ -228,6 +228,11 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /{$}", s.dashboard)
 	} else {
 		mux.HandleFunc("GET /{$}", s.consoleHome)
+		// User docs (console docs spec): public like "/", since the content is
+		// static and already ships in the public /_static bundle. One level only,
+		// so deeper paths still 404 (R13 allowlist).
+		mux.HandleFunc("GET /docs", s.consoleHome)
+		mux.HandleFunc("GET /docs/{page}", s.consoleHome)
 	}
 	mux.HandleFunc("GET /_static/{path...}", s.consoleStatic)
 	mux.HandleFunc("GET /console/config", s.consoleConfig)

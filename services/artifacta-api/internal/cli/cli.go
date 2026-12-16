@@ -90,13 +90,26 @@ Usage:
                             copy a file-store deployment onto Postgres + S3, verbatim +
                             resumable (ADR-0026); see 'artifacta migrate --help'
   artifacta version           print the build version
-
-Docs: docs/PLAN.md is legacy; see docs/PRODUCT.md, docs/ARCHITECTURE.md
 `
+
+// printUsage prints the command list and where the full docs live: the
+// logged-in deployment's /docs page when there is one.
+func printUsage() {
+	fmt.Print(usage)
+	fmt.Println()
+	fmt.Println(docsLine())
+}
+
+func docsLine() string {
+	if c, err := config.Load(); err == nil && remoteTarget(c) && c.BaseURL != "" {
+		return "Docs: " + strings.TrimRight(c.BaseURL, "/") + "/docs"
+	}
+	return "Docs: open /docs on your ArtifactA server (for example https://artifacta.example.com/docs)"
+}
 
 func Run(args []string) error {
 	if len(args) == 0 {
-		fmt.Print(usage)
+		printUsage()
 		return nil
 	}
 	defer startNudge(args[0])()
@@ -145,7 +158,7 @@ func dispatch(args []string) error {
 		fmt.Printf("artifacta %s\n", Version)
 		return nil
 	case "help", "-h", "--help":
-		fmt.Print(usage)
+		printUsage()
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q (try: artifacta help)", args[0])

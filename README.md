@@ -119,6 +119,14 @@ ARTIFACTA_HOME=~/.artifacta /tmp/artifacta login
 
 Regenerate schema types after editing proto: `cd packages/schema && ./scripts/generate.sh`.
 
+### Install the assistant skills
+
+Teach Claude Code and other assistants to design, publish, and answer comments on artifacts:
+
+```bash
+npx skills add agarwalvivek29/artifacta -g
+```
+
 ### CLI reference
 
 | Command                                            | Does                                                   |

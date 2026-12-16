@@ -11,4 +11,14 @@ others) working with a self-hosted ArtifactA (`here.now`) instance.
   finished artifact to the instance and get a private link. A thin wrapper over the CLI/REST
   publish path ([ADR-0012](../docs/adr/0012-assistant-agnostic-publish-surfaces.md)).
 
+## Install
+
+```bash
+npx skills add agarwalvivek29/artifacta -g
+```
+
+Installs both skills for the assistants on your computer. Leave out `-g` to install them in
+the current repository only. Update later with `npx skills update -g`. The skills use the
+`artifacta` CLI, so install that and run `artifacta login <url>` as well.
+
 Typical flow: **design with `artifacta-design` → `artifacta publish` via `artifacta-publish`.**

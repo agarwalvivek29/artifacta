@@ -1,6 +1,6 @@
 ---
 name: artifacta-publish
-description: Publish, host, or share an artifact on ArtifactA (a self-hosted here.now instance) — use when the user asks to publish/host/share an HTML page, report, or dashboard on ArtifactA or their own self-hosted instance and get a private link back.
+description: Publish, host, share, or update an artifact on ArtifactA (a self-hosted here.now instance), and act on the comments people leave on it — use when the user asks to publish/host/share an HTML page, report, or dashboard on ArtifactA or their own self-hosted instance and get a private link back, or to read, wait for, fix, reply to, or resolve comments on an artifact.
 ---
 
 # Publish an artifact to ArtifactA

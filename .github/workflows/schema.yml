@@ -39,6 +39,14 @@ jobs:
       - name: Install betterproto
         run: pip install "betterproto[compiler]"
 
+      # ─── TypeScript generator (protoc-gen-es, pinned in packages/schema) ──
+      - uses: pnpm/action-setup@v4 # version from package.json packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install protoc-gen-es
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @artifacta/schema
+
       # ─── Lint proto files ─────────────────────────────────────────────────
       - name: buf lint
         working-directory: packages/schema

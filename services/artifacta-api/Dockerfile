@@ -10,6 +10,19 @@
 # Build:  docker build -f services/artifacta-api/Dockerfile -t artifacta .
 # ─────────────────────────────────────────────────────────────────────────────
 
+# The React console (ADR-0030) is built once on the build platform (static
+# files, no native code) and embedded into the Go binary below.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS console
+WORKDIR /src
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/artifacta-console/package.json ./apps/artifacta-console/
+COPY packages/schema/package.json ./packages/schema/
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY packages/schema/generated/ts ./packages/schema/generated/ts
+COPY apps/artifacta-console ./apps/artifacta-console
+RUN pnpm --filter artifacta-console build
+
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
@@ -21,6 +34,9 @@ COPY services/artifacta-api/go.mod services/artifacta-api/go.sum ./services/arti
 RUN cd services/artifacta-api && go mod download
 COPY packages/schema/generated/go ./packages/schema/generated/go
 COPY services/artifacta-api ./services/artifacta-api
+# Embed the console build; a release image must never carry the placeholder.
+COPY --from=console /src/apps/artifacta-console/dist ./services/artifacta-api/internal/web/console/dist
+RUN test -f services/artifacta-api/internal/web/console/dist/index.html
 # Static, stripped, version-stamped, cross-compiled to the target platform.
 RUN cd services/artifacta-api && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \

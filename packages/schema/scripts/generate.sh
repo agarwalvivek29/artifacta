@@ -61,6 +61,13 @@ else
   warn "Go not found — Go code generation will use buf remote plugins (requires buf login)"
 fi
 
+# ─── TypeScript plugin (protoc-gen-es, ADR-0030) ─────────────────────────────
+if [ ! -x "$SCHEMA_DIR/node_modules/.bin/protoc-gen-es" ]; then
+  step "Installing protoc-gen-es (pnpm)..."
+  (cd "$SCHEMA_DIR/../.." && pnpm install --frozen-lockfile --ignore-scripts --filter @artifacta/schema)
+  ok "protoc-gen-es installed"
+fi
+
 # ─── Check Python betterproto ─────────────────────────────────────────────────
 if command -v python3 &> /dev/null; then
   if ! python3 -c "import betterproto" 2>/dev/null; then

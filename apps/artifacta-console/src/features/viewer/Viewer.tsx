@@ -237,6 +237,10 @@ export function Viewer() {
     <div className={s.page}>
       <header className={s.bar}>
         <div className={s.barLeft}>
+          <a href="/" className={s.back} onClick={goBack} title="Back">
+            <Icon name="back" size={16} />
+            <span>Back</span>
+          </a>
           <a href="/" aria-label="Back to dashboard" className={s.home}>
             <Mark />
           </a>
@@ -470,6 +474,27 @@ export function Viewer() {
       )}
     </div>
   );
+}
+
+/**
+ * Back: return to the ArtifactA page you came from (dashboard, search, docs)
+ * when there is one, else to the dashboard. A plain link underneath, so
+ * opening it in a new tab still works.
+ */
+function goBack(e: React.MouseEvent<HTMLAnchorElement>) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  let sameOrigin = false;
+  try {
+    sameOrigin =
+      !!document.referrer &&
+      new URL(document.referrer).origin === window.location.origin;
+  } catch {
+    /* unparsable referrer: go to the dashboard */
+  }
+  if (sameOrigin && window.history.length > 1) {
+    e.preventDefault();
+    window.history.back();
+  }
 }
 
 /** True below 1100px, where the margin folds into bubbles beside the text. */

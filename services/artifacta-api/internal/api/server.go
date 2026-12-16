@@ -228,6 +228,11 @@ func (s *Server) Routes() http.Handler {
 		mux.HandleFunc("GET /{$}", s.dashboard)
 	} else {
 		mux.HandleFunc("GET /{$}", s.consoleHome)
+		// User docs (console docs spec): public like "/", since the content is
+		// static and already ships in the public /_static bundle. One level only,
+		// so deeper paths still 404 (R13 allowlist).
+		mux.HandleFunc("GET /docs", s.consoleHome)
+		mux.HandleFunc("GET /docs/{page}", s.consoleHome)
 	}
 	mux.HandleFunc("GET /_static/{path...}", s.consoleStatic)
 	mux.HandleFunc("GET /console/config", s.consoleConfig)
@@ -350,16 +355,16 @@ func writeDevLogin(w http.ResponseWriter, status int, msg string) {
 	w.WriteHeader(status)
 	errHTML := ""
 	if msg != "" {
-		errHTML = `<p style="color:#9b3b2e;margin:0">` + html.EscapeString(msg) + `</p>`
+		errHTML = `<p style="color:#b4323a;margin:0">` + html.EscapeString(msg) + `</p>`
 	}
 	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · ArtifactA (local)</title></head>
-<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f8f6f2;color:#1e1a16;font:15px system-ui,sans-serif">
-<form method="get" action="/login" style="width:min(92vw,380px);background:#fff;border:1px solid #e7e2da;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:14px">
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#0f1726;font:15px system-ui,sans-serif">
+<form method="get" action="/login" style="width:min(92vw,380px);background:#fff;border:1px solid #e1e4ea;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:14px">
 <h1 style="margin:0;font:400 28px Georgia,serif">Local sign-in</h1>
-<p style="margin:0;color:#625c54;line-height:1.5">This server runs without SSO (no OIDC configured). Enter its access token, the value of <code>ARTIFACTA_TOKEN</code>.</p>
-` + errHTML + `<label for="t" style="font-size:13px;font-weight:600;color:#625c54">Access token</label>
-<input id="t" name="token" type="password" autocomplete="current-password" required autofocus style="height:40px;padding:0 12px;border:1px solid #e7e2da;border-radius:10px;font:inherit">
-<button type="submit" style="height:44px;border:0;border-radius:10px;background:#1e1a16;color:#fbf9f5;font:500 15px system-ui,sans-serif;cursor:pointer">Sign in</button>
+<p style="margin:0;color:#4a5366;line-height:1.5">This server runs without SSO (no OIDC configured). Enter its access token, the value of <code>ARTIFACTA_TOKEN</code>.</p>
+` + errHTML + `<label for="t" style="font-size:13px;font-weight:600;color:#4a5366">Access token</label>
+<input id="t" name="token" type="password" autocomplete="current-password" required autofocus style="height:40px;padding:0 12px;border:1px solid #e1e4ea;border-radius:10px;font:inherit">
+<button type="submit" style="height:44px;border:0;border-radius:10px;background:#2f56d9;color:#ffffff;font:500 15px system-ui,sans-serif;cursor:pointer">Sign in</button>
 </form></body></html>`))
 }
 

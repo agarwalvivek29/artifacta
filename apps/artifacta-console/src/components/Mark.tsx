@@ -1,4 +1,4 @@
-/** The ArtifactA mark: ink tile, serif "a", amber dot. */
+/** The ArtifactA mark: ink tile, serif "a", cobalt dot. */
 export function Mark({ size = 26 }: { size?: number }) {
   return (
     <span

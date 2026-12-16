@@ -7,21 +7,24 @@
 .under {
   color-scheme: light;
   --surface: #ffffff;
-  --canvas: #f8f6f2;
-  --sunken: #f3f0ea;
-  --ink: #1e1a16;
-  --ink-2: #625c54;
-  --ink-3: #736d64;
-  --ink-inverse: #fbf9f5;
-  --line: #e7e2da;
-  --line-soft: #efebe5;
-  --accent-tint: #fbf1e8;
-  --accent-ink: #8e3c15;
-  --chip-org-bg: #e8f0ea;
-  --chip-org-ink: #335c41;
-  --danger: #9b3b2e;
+  --canvas: #f5f6f8;
+  --sunken: #edeff3;
+  --ink: #0f1726;
+  --ink-2: #4a5366;
+  --ink-3: #5f6879;
+  --ink-inverse: #f7f9fc;
+  --accent: #2f56d9;
+  --accent-bright: #4c74f0;
+  --on-accent: #ffffff;
+  --line: #e1e4ea;
+  --line-soft: #eaedf1;
+  --accent-tint: #eaf0ff;
+  --accent-ink: #2342a8;
+  --chip-org-bg: #e6f2ec;
+  --chip-org-ink: #2f5e45;
+  --danger: #b4323a;
   --shadow-card:
-    0 1px 2px rgba(42, 33, 24, 0.06), 0 8px 24px -18px rgba(42, 33, 24, 0.22);
+    0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px -18px rgba(16, 24, 40, 0.22);
 }
 .margin {
   flex: 0 0 320px;
@@ -348,4 +351,7 @@
 .popFoot {
   border-top: 1px solid var(--line);
   padding: 12px;
+}
+.empty a {
+  color: var(--accent);
 }

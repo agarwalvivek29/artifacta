@@ -1,35 +1,37 @@
-/* ArtifactA design tokens (canvas "ArtifactA Redesign"). Warm paper light theme,
-   warm dark theme; both pass 4.5:1 for body and secondary text. */
+/* ArtifactA design tokens: "Cobalt & Ink" (cool paper, cobalt accent; chosen
+   2026-12-16 to move away from warm-paper looks). Light and dark both pass
+   4.5:1 for body and secondary text. */
 :root {
-  --canvas: #f8f6f2;
+  --canvas: #f5f6f8;
   --surface: #ffffff;
-  --surface-2: #fbfaf7;
-  --sunken: #f3f0ea;
-  --ink: #1e1a16;
-  --ink-2: #625c54;
-  --ink-3: #736d64;
-  --ink-inverse: #fbf9f5;
-  --line: #e7e2da;
-  --line-soft: #efebe5;
-  --accent: #a8471a;
-  --accent-strong: #7e3412;
-  --accent-bright: #d9773e;
-  --accent-tint: #fbf1e8;
-  --accent-ink: #8e3c15;
-  --chip-private-bg: #f1eee8;
-  --chip-private-ink: #4f4a43;
-  --chip-invited-bg: #e9eef6;
-  --chip-invited-ink: #34507d;
-  --chip-org-bg: #e8f0ea;
-  --chip-org-ink: #335c41;
-  --chip-link-bg: #fbf1e8;
-  --chip-link-ink: #8e3c15;
-  --danger: #9b3b2e;
+  --surface-2: #f9fafb;
+  --sunken: #edeff3;
+  --ink: #0f1726;
+  --ink-2: #4a5366;
+  --ink-3: #5f6879;
+  --ink-inverse: #f7f9fc;
+  --line: #e1e4ea;
+  --line-soft: #eaedf1;
+  --accent: #2f56d9;
+  --accent-strong: #2342a8;
+  --accent-bright: #4c74f0;
+  --accent-tint: #eaf0ff;
+  --accent-ink: #2342a8;
+  --chip-private-bg: #eef0f4;
+  --chip-private-ink: #454d5e;
+  --chip-invited-bg: #f0ebfa;
+  --chip-invited-ink: #5a3e99;
+  --chip-org-bg: #e6f2ec;
+  --chip-org-ink: #2f5e45;
+  --chip-link-bg: #eaf0ff;
+  --chip-link-ink: #2342a8;
+  --danger: #b4323a;
+  --on-accent: #ffffff;
   --shadow-card:
-    0 1px 2px rgba(42, 33, 24, 0.04), 0 8px 24px -18px rgba(42, 33, 24, 0.22);
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px -18px rgba(16, 24, 40, 0.22);
   --shadow-pop:
-    0 0 0 1px rgba(30, 26, 22, 0.08), 0 30px 70px -20px rgba(30, 26, 22, 0.45);
-  --scrim: rgba(30, 26, 22, 0.32);
+    0 0 0 1px rgba(15, 23, 38, 0.08), 0 30px 70px -20px rgba(15, 23, 38, 0.45);
+  --scrim: rgba(15, 23, 38, 0.32);
 
   --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
   --font-serif: "Newsreader Variable", Newsreader, Georgia, serif;
@@ -44,68 +46,70 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --canvas: #161412;
-    --surface: #1f1c19;
-    --surface-2: #1b1917;
-    --sunken: #1a1816;
-    --ink: #ede8e1;
-    --ink-2: #b3aca2;
-    --ink-3: #9a9389;
-    --ink-inverse: #161412;
-    --line: #34302b;
-    --line-soft: #2a2723;
-    --accent: #e08a55;
-    --accent-strong: #f0a577;
-    --accent-bright: #d9773e;
-    --accent-tint: #3a2418;
-    --accent-ink: #f0a577;
-    --chip-private-bg: #2b2825;
-    --chip-private-ink: #cfc8be;
-    --chip-invited-bg: #1e2633;
-    --chip-invited-ink: #9db6de;
-    --chip-org-bg: #1d2a21;
-    --chip-org-ink: #93c2a0;
-    --chip-link-bg: #3a2418;
-    --chip-link-ink: #f0a577;
-    --danger: #c2564a;
+    --canvas: #0d1017;
+    --surface: #151a23;
+    --surface-2: #121620;
+    --sunken: #11151d;
+    --ink: #e6eaf2;
+    --ink-2: #a3abba;
+    --ink-3: #8a93a5;
+    --ink-inverse: #0d1017;
+    --line: #262c38;
+    --line-soft: #1d222c;
+    --accent: #7c9bff;
+    --accent-strong: #a9bdff;
+    --accent-bright: #6d8dff;
+    --accent-tint: #1a2440;
+    --accent-ink: #a9bdff;
+    --chip-private-bg: #1f2430;
+    --chip-private-ink: #c3cad6;
+    --chip-invited-bg: #241d38;
+    --chip-invited-ink: #bba6ee;
+    --chip-org-bg: #16271e;
+    --chip-org-ink: #8fcaa8;
+    --chip-link-bg: #1a2440;
+    --chip-link-ink: #a9bdff;
+    --danger: #e06c73;
+    --on-accent: #0d1017;
     --shadow-card:
       0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -18px rgba(0, 0, 0, 0.6);
     --shadow-pop:
-      0 0 0 1px rgba(255, 240, 225, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
+      0 0 0 1px rgba(225, 235, 255, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
     --scrim: rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --canvas: #161412;
-  --surface: #1f1c19;
-  --surface-2: #1b1917;
-  --sunken: #1a1816;
-  --ink: #ede8e1;
-  --ink-2: #b3aca2;
-  --ink-3: #9a9389;
-  --ink-inverse: #161412;
-  --line: #34302b;
-  --line-soft: #2a2723;
-  --accent: #e08a55;
-  --accent-strong: #f0a577;
-  --accent-bright: #d9773e;
-  --accent-tint: #3a2418;
-  --accent-ink: #f0a577;
-  --chip-private-bg: #2b2825;
-  --chip-private-ink: #cfc8be;
-  --chip-invited-bg: #1e2633;
-  --chip-invited-ink: #9db6de;
-  --chip-org-bg: #1d2a21;
-  --chip-org-ink: #93c2a0;
-  --chip-link-bg: #3a2418;
-  --chip-link-ink: #f0a577;
-  --danger: #c2564a;
+  --canvas: #0d1017;
+  --surface: #151a23;
+  --surface-2: #121620;
+  --sunken: #11151d;
+  --ink: #e6eaf2;
+  --ink-2: #a3abba;
+  --ink-3: #8a93a5;
+  --ink-inverse: #0d1017;
+  --line: #262c38;
+  --line-soft: #1d222c;
+  --accent: #7c9bff;
+  --accent-strong: #a9bdff;
+  --accent-bright: #6d8dff;
+  --accent-tint: #1a2440;
+  --accent-ink: #a9bdff;
+  --chip-private-bg: #1f2430;
+  --chip-private-ink: #c3cad6;
+  --chip-invited-bg: #241d38;
+  --chip-invited-ink: #bba6ee;
+  --chip-org-bg: #16271e;
+  --chip-org-ink: #8fcaa8;
+  --chip-link-bg: #1a2440;
+  --chip-link-ink: #a9bdff;
+  --danger: #e06c73;
+  --on-accent: #0d1017;
   --shadow-card:
     0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -18px rgba(0, 0, 0, 0.6);
   --shadow-pop:
-    0 0 0 1px rgba(255, 240, 225, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
+    0 0 0 1px rgba(225, 235, 255, 0.08), 0 30px 70px -20px rgba(0, 0, 0, 0.7);
   --scrim: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
 }

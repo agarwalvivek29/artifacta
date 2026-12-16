@@ -51,10 +51,10 @@ function csvRow(line: string): string[] {
 }
 
 const SHELL =
-  "<style>body{margin:0;padding:24px;font:14px/1.5 system-ui,sans-serif;color:#1E1A16;background:#fff}" +
+  "<style>body{margin:0;padding:24px;font:14px/1.5 system-ui,sans-serif;color:#0F1726;background:#fff}" +
   "pre{margin:0;font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}" +
-  "table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:6px 12px;border-bottom:1px solid #EFEBE5;text-align:left;white-space:nowrap}" +
-  "th{position:sticky;top:0;background:#FBFAF7;font-weight:600;font-size:12.5px;border-bottom:1px solid #E7E2DA}</style>";
+  "table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:6px 12px;border-bottom:1px solid #EAEDF1;text-align:left;white-space:nowrap}" +
+  "th{position:sticky;top:0;background:#F9FAFB;font-weight:600;font-size:12.5px;border-bottom:1px solid #E1E4EA}</style>";
 
 /**
  * Turns a version's bytes into the HTML the sandboxed frame shows. HTML (and

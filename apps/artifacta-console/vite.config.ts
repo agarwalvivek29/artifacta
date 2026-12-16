@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { docsPlugin } from "./vite.docs";
 
 // The console is embedded in the Go binary (ADR-0030). Every built asset is
 // served from /_static/ with immutable caching; index.html is served by Go for
@@ -20,7 +21,7 @@ const proxied = [
 
 export default defineConfig({
   base: "/_static/",
-  plugins: [react()],
+  plugins: [react(), docsPlugin()],
   build: {
     outDir: "dist",
     assetsDir: "",

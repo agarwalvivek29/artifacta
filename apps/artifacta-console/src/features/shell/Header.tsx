@@ -64,6 +64,10 @@ export function AccountMenu({ me }: { me: WireMe }) {
             <span>Theme</span>
             <ThemeMenu />
           </div>
+          <a role="menuitem" href="/docs" className={s.menuItem}>
+            <Icon name="book" size={15} />
+            Docs
+          </a>
           <a role="menuitem" href="/logout" className={s.menuItem}>
             <Icon name="signout" size={15} />
             Sign out
@@ -85,14 +89,9 @@ export function Header({
     <header className={s.header}>
       <Brand />
       <div className={s.right}>
-        <a
-          className={s.docs}
-          href="https://github.com/agarwalvivek29/artifacta#readme"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          CLI docs
-        </a>
+        <Link className={s.docs} to="/docs">
+          Docs
+        </Link>
         {onUpload && (
           <Button
             variant="primary"

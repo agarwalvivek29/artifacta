@@ -33,7 +33,7 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 func TestConsolePagesServeIndexForEveryone(t *testing.T) {
 	for _, auth := range []fakeAuth{{ok: false}, {id: &artifactav1.Identity{Sub: "local:me"}, ok: true}} {
 		h := newTestServer(t, t.TempDir(), auth).Routes()
-		for _, p := range []string{"/", "/a/anyslug"} {
+		for _, p := range []string{"/", "/a/anyslug", "/docs", "/docs/cli"} {
 			rr := get(t, h, p)
 			if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "<html") {
 				t.Fatalf("GET %s (authed=%v): got %d", p, auth.ok, rr.Code)
@@ -47,9 +47,22 @@ func TestConsolePagesServeIndexForEveryone(t *testing.T) {
 
 func TestConsoleHasNoCatchAll(t *testing.T) {
 	h := newTestServer(t, t.TempDir(), fakeAuth{ok: false}).Routes()
-	for _, p := range []string{"/favicon.ico", "/folders", "/inbox", "/nope/deeper", "/_static/", "/_static/index.html"} {
+	for _, p := range []string{"/favicon.ico", "/folders", "/inbox", "/nope/deeper", "/_static/", "/_static/index.html", "/docs/a/b"} {
 		if rr := get(t, h, p); rr.Code != http.StatusNotFound {
 			t.Errorf("GET %s: got %d, want 404 (explicit page allowlist, R13)", p, rr.Code)
+		}
+	}
+}
+
+func TestDocsUseTheStrictPagePolicy(t *testing.T) {
+	h := newTestServer(t, t.TempDir(), fakeAuth{ok: false}).Routes()
+	for _, p := range []string{"/docs", "/docs/sharing"} {
+		rr := get(t, h, p)
+		if strings.Contains(rr.Body.String(), `content="viewer"`) {
+			t.Errorf("GET %s: docs must not be served as the viewer page", p)
+		}
+		if csp := rr.Header().Get("Content-Security-Policy"); strings.Contains(csp, "'unsafe-inline' http") || !strings.Contains(csp, "script-src http://here.now/_static/;") {
+			t.Errorf("GET %s: CSP %q, want the strict console page policy", p, csp)
 		}
 	}
 }

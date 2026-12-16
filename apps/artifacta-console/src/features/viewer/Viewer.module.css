@@ -28,6 +28,37 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  flex: none;
+}
+.back:hover {
+  color: var(--ink);
+  border-color: var(--accent-bright);
+}
+.back:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .back span {
+    display: none;
+  }
+  .back {
+    padding: 0 8px;
+  }
+}
 .home {
   display: inline-flex;
   text-decoration: none;
@@ -107,7 +138,7 @@
   border-radius: 12px;
   box-shadow:
     0 0 0 1px var(--line),
-    0 24px 56px -28px rgba(42, 33, 24, 0.28);
+    0 24px 56px -28px rgba(16, 24, 40, 0.28);
   overflow: hidden;
   position: relative;
 }

@@ -20,9 +20,9 @@
   }
   var st = document.createElement("style");
   st.textContent =
-    "::highlight(hn-anchor){background-color:rgba(217,119,62,.24);}" +
+    "::highlight(hn-anchor){background-color:rgba(47,86,217,.16);}" +
     "::highlight(hn-anchor-resolved){background-color:rgba(140,130,120,.18);}" +
-    "::highlight(hn-focus){background-color:rgba(217,119,62,.5);}";
+    "::highlight(hn-focus){background-color:rgba(47,86,217,.32);}";
   (document.head || document.documentElement).appendChild(st);
 
   function offsetOf(node, off) {

@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { Mark } from "../../components/Mark";
 import { ThemeMenu } from "./ThemeMenu";
+import { rememberSignOut } from "../../app/signin";
 import s from "./Header.module.css";
 
 export function Brand() {
@@ -68,7 +69,12 @@ export function AccountMenu({ me }: { me: WireMe }) {
             <Icon name="book" size={15} />
             Docs
           </a>
-          <a role="menuitem" href="/logout" className={s.menuItem}>
+          <a
+            role="menuitem"
+            href="/logout"
+            className={s.menuItem}
+            onClick={rememberSignOut}
+          >
             <Icon name="signout" size={15} />
             Sign out
           </a>

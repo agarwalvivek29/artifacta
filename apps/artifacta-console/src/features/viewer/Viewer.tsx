@@ -28,6 +28,7 @@ import { toThreads } from "./comments";
 import { InlineComments, MarginComments, type Draft } from "./MarginComments";
 import c from "./Comments.module.css";
 import { renderKind, servedAsViewerPage } from "./render";
+import { cameFromConsole } from "./back";
 import { useArtifactFrame } from "./useArtifactFrame";
 import s from "./Viewer.module.css";
 
@@ -202,8 +203,10 @@ export function Viewer() {
   // The server answers 404 both for "doesn't exist" and "not yours", so a
   // signed-out viewer has to sign in before we can say it isn't available.
   const notFound = meta.error instanceof ApiError && meta.error.status === 404;
-  const signedOut = me.data === null;
-  const signinStuck = useSigninRedirect(notFound && signedOut, !!me.data);
+  // Only before anything has loaded: if the session ends while someone is
+  // reading, leaving would throw away a comment they are writing.
+  const needsSignin = notFound && !meta.data && me.data === null;
+  const askSignin = useSigninRedirect(needsSignin, !!me.data);
 
   if (wrongPage) return null;
   const a = meta.data;
@@ -337,13 +340,17 @@ export function Viewer() {
         <div className={s.stage}>
           {meta.isPending && <Panel title="Loading…" />}
           {notFound && me.isPending && <Panel title="Loading…" />}
-          {notFound && signedOut && !signinStuck && (
+          {needsSignin && !askSignin && (
             <Panel title="Taking you to sign in…" />
           )}
-          {notFound && signedOut && signinStuck && (
+          {needsSignin && askSignin && (
             <Panel
               title="Sign in to view this artifact"
-              text="If you just signed in and came back here, check that your browser allows cookies for this site."
+              text={
+                askSignin === "signed-out"
+                  ? "You signed out."
+                  : "If you just signed in and came back here, check that your browser allows cookies for this site."
+              }
             >
               <Button
                 variant="primary"
@@ -507,15 +514,7 @@ export function Viewer() {
  */
 function goBack(e: React.MouseEvent<HTMLAnchorElement>) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-  let sameOrigin = false;
-  try {
-    sameOrigin =
-      !!document.referrer &&
-      new URL(document.referrer).origin === window.location.origin;
-  } catch {
-    /* unparsable referrer: go to the dashboard */
-  }
-  if (sameOrigin && window.history.length > 1) {
+  if (cameFromConsole() && window.history.length > 1) {
     e.preventDefault();
     window.history.back();
   }

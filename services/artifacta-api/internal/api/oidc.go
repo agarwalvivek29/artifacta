@@ -2,11 +2,16 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"html"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	artifactav1 "github.com/agarwalvivek29/here.now/packages/schema/generated/go/artifacta/v1"
@@ -15,7 +20,7 @@ import (
 )
 
 // randToken returns a 256-bit cryptographically random base64url string, used
-// for the OAuth `state` nonce.
+// for the OAuth `state` nonce and browserCookie.
 func randToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -46,14 +51,17 @@ type OIDCProvider struct {
 	secure bool
 }
 
-// cookie names for the short-lived, single-use flow nonces and the session.
+// cookie names for the session and the sign-in flow.
 const (
 	sessionCookie = "hn_session"
-	// flowCookiePrefix starts the name of the cookie holding one sign-in attempt.
-	// The rest is derived from the attempt's state, so that several tabs signing
-	// in at once don't overwrite each other.
-	flowCookiePrefix = "hn_oidc_flow_"
+	// browserCookie holds a random value that ties sign-in attempts to the
+	// browser that started them. All tabs share it.
+	browserCookie = "hn_oidc_browser"
 )
+
+// flowTTL is how long a sign-in may take. It is generous because the console
+// starts sign-in by itself, possibly in a tab nobody is looking at yet.
+const flowTTL = time.Hour
 
 // cliScopes are the scopes the CLI requests. offline_access asks the IdP for a
 // refresh token so the CLI can mint fresh id_tokens without a new browser login
@@ -189,36 +197,56 @@ func claimIsFalse(raw json.RawMessage) bool {
 	return false
 }
 
-// Login begins the Authorization-Code + PKCE flow: it generates a state nonce
-// and a PKCE verifier, stashes both with the page to return to (redirectParam)
-// in a short-lived signed HttpOnly cookie, and redirects the browser to the IdP
-// authorize endpoint carrying the state and the S256 code challenge.
+// Login begins the Authorization-Code + PKCE flow. It makes sure the browser
+// holds a browserCookie, and redirects to the IdP authorize endpoint with a
+// state bound to that cookie (see newState) and the S256 code challenge.
 func (p *OIDCProvider) Login(w http.ResponseWriter, r *http.Request) {
-	state, err := randToken()
+	browser, ok := browserID(r)
+	if !ok {
+		var err error
+		if browser, err = randToken(); err != nil {
+			http.Error(w, "login unavailable", http.StatusInternalServerError)
+			return
+		}
+	}
+	nonce, err := randToken()
 	if err != nil {
 		http.Error(w, "login unavailable", http.StatusInternalServerError)
 		return
 	}
-	verifier := oauth2.GenerateVerifier()
-
-	p.setFlowCookie(w, state, verifier, requestedRedirect(r))
-
-	url := p.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(verifier))
-	http.Redirect(w, r, url, http.StatusFound)
+	http.SetCookie(w, &http.Cookie{
+		Name: browserCookie, Value: browser, Path: "/", MaxAge: int(flowTTL.Seconds()),
+		HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
+	})
+	state := p.newState(browser, flowState{
+		nonce:    nonce,
+		expires:  time.Now().Add(flowTTL).Unix(),
+		retried:  r.URL.Query().Get(retryParam) == "1",
+		returnTo: requestedRedirect(r),
+	})
+	authorize := p.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(p.pkceVerifier(browser, state)))
+	http.Redirect(w, r, authorize, http.StatusFound)
 }
 
-// Callback completes the flow. It validates the returned state against the
-// attempt's signed cookie, exchanges the code together with the PKCE verifier,
-// verifies the id_token against the issuer JWKS and its claims (iss/aud/exp),
-// extracts sub+email, mints the session cookie, and redirects to the
-// page the sign-in started from ("/" by default).
+// Callback completes the flow. It checks that the returned state was issued to
+// this browser, exchanges the code together with the PKCE verifier, verifies
+// the id_token against the issuer JWKS and its claims (iss/aud/exp), extracts
+// sub+email, mints the session cookie, and redirects to the page the sign-in
+// started from ("/" by default).
 func (p *OIDCProvider) Callback(w http.ResponseWriter, r *http.Request) {
-	// Validate state: the query value must match the value we signed into the
-	// attempt's cookie. This defends against CSRF on the callback.
+	// This check defends against CSRF on the callback.
 	state := r.URL.Query().Get("state")
-	verifier, returnTo, ok := p.openFlowCookie(r, state)
-	if !ok {
-		http.Error(w, "bad state", http.StatusBadRequest)
+	flow, parsed := parseState(state)
+	browser, ok := browserID(r)
+	if !parsed || !ok || !p.stateIssuedTo(browser, state) || time.Now().Unix() >= flow.expires {
+		// The attempt took too long, or another tab replaced the cookie while both
+		// were starting. Start over once: the IdP usually answers without asking
+		// again. Nothing from the unverified state is trusted beyond a safe path.
+		if parsed && !flow.retried {
+			redirectToPage(w, loginPath(flow.returnTo)+"&"+retryParam+"=1")
+			return
+		}
+		signinFailed(w, http.StatusBadRequest, "This sign-in expired, or your browser is blocking cookies for this site (bad state).", flow.returnTo)
 		return
 	}
 
@@ -229,100 +257,143 @@ func (p *OIDCProvider) Callback(w http.ResponseWriter, r *http.Request) {
 	// misleading "token exchange failed". State is validated above first, so this
 	// only trusts an error returned on our own CSRF-checked flow.
 	if oauthErr := r.URL.Query().Get("error"); oauthErr != "" {
-		http.Error(w, "login failed: "+oauthErrorMessage(oauthErr, r.URL.Query().Get("error_description")), http.StatusUnauthorized)
+		signinFailed(w, http.StatusUnauthorized, "login failed: "+oauthErrorMessage(oauthErr, r.URL.Query().Get("error_description")), flow.returnTo)
 		return
 	}
 
 	// Exchange the code; the PKCE verifier proves this client started the flow.
-	tok, err := p.oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(verifier))
+	tok, err := p.oauth.Exchange(r.Context(), r.URL.Query().Get("code"), oauth2.VerifierOption(p.pkceVerifier(browser, state)))
 	if err != nil {
-		http.Error(w, "login failed: "+exchangeErrorMessage(err), http.StatusBadGateway)
+		signinFailed(w, http.StatusBadGateway, "login failed: "+exchangeErrorMessage(err), flow.returnTo)
 		return
 	}
 	rawID, ok := tok.Extra("id_token").(string)
 	if !ok || rawID == "" {
-		http.Error(w, "no id_token", http.StatusBadGateway)
+		signinFailed(w, http.StatusBadGateway, "login failed: no id_token", flow.returnTo)
 		return
 	}
 
 	// Verify signature (JWKS), issuer, audience, and expiry.
 	idToken, err := p.verifier.Verify(r.Context(), rawID)
 	if err != nil {
-		http.Error(w, "invalid id_token", http.StatusUnauthorized)
+		signinFailed(w, http.StatusUnauthorized, "login failed: invalid id_token", flow.returnTo)
 		return
 	}
 	var claims struct {
 		Email string `json:"email"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
-		http.Error(w, "invalid claims", http.StatusUnauthorized)
+		signinFailed(w, http.StatusUnauthorized, "login failed: invalid claims", flow.returnTo)
 		return
 	}
 
-	// Success: mint the session cookie and clear the single-use flow cookie.
+	// Success. browserCookie stays until it expires: other tabs may be mid-flow.
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: p.sessions.NewSession(idToken.Subject, claims.Email),
 		Path: "/", HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
 	})
-	p.clearFlowCookie(w, state)
-	http.Redirect(w, r, returnTo, http.StatusFound)
+	redirectToPage(w, flow.returnTo)
 }
 
-// flowCookieName names the cookie of the sign-in attempt identified by state.
-func flowCookieName(state string) string {
-	return flowCookiePrefix + state[:min(len(state), 16)]
+// retryParam marks a /login that Callback started after a stale attempt, so that
+// it happens at most once.
+const retryParam = "retry"
+
+// flowState is what a sign-in attempt carries through the IdP in `state`.
+type flowState struct {
+	nonce    string
+	expires  int64
+	retried  bool
+	returnTo string
 }
 
-// setFlowCookie writes a short-lived (300s) HttpOnly cookie for one sign-in
-// attempt: "<state>.<verifier>.<base64url return path>", signed. No part can
-// contain "|", so a flow cookie never parses as a session token even though both
-// are signed with the same secret. It is only sent to /callback.
-func (p *OIDCProvider) setFlowCookie(w http.ResponseWriter, state, verifier, returnTo string) {
-	value := state + "." + verifier + "." + b64.EncodeToString([]byte(returnTo))
-	http.SetCookie(w, &http.Cookie{
-		Name: flowCookieName(state), Value: p.sessions.signValue(value), Path: "/callback", MaxAge: 300,
-		HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
-	})
-}
-
-// openFlowCookie returns the PKCE verifier and return path of the attempt that
-// issued state. ok is false when this browser holds no such attempt or its
-// cookie was altered. The return path is validated again on the way out.
-func (p *OIDCProvider) openFlowCookie(r *http.Request, state string) (verifier, returnTo string, ok bool) {
-	if state == "" {
-		return "", "", false
-	}
-	c, err := r.Cookie(flowCookieName(state))
+// browserID returns the browserCookie's value if it has the shape Login gives it.
+func browserID(r *http.Request) (string, bool) {
+	c, err := r.Cookie(browserCookie)
 	if err != nil {
-		return "", "", false
+		return "", false
 	}
-	value, ok := p.sessions.openValue(c.Value)
-	if !ok {
-		return "", "", false
-	}
-	parts := strings.Split(value, ".")
-	if len(parts) != 3 || parts[0] != state {
-		return "", "", false
-	}
-	dest, err := b64.DecodeString(parts[2])
-	if err != nil {
-		return "", "", false
-	}
-	return parts[1], safeRedirect(string(dest)), true
+	raw, err := b64.DecodeString(c.Value)
+	return c.Value, err == nil && len(raw) == 32
 }
 
-// clearFlowCookie expires an attempt's cookie once it has served its purpose.
-func (p *OIDCProvider) clearFlowCookie(w http.ResponseWriter, state string) {
-	http.SetCookie(w, &http.Cookie{
-		Name: flowCookieName(state), Value: "", Path: "/callback", MaxAge: -1,
-		HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
-	})
+// newState encodes f as "<nonce>.<expiry>.<retried>.<base64url path>.<sig>". The
+// signature covers the browser's cookie value, so a state is only accepted from
+// the browser it was issued to. Carrying the attempt here rather than in cookies
+// lets any number of tabs sign in at once.
+func (p *OIDCProvider) newState(browser string, f flowState) string {
+	retried := "0"
+	if f.retried {
+		retried = "1"
+	}
+	msg := strings.Join([]string{f.nonce, strconv.FormatInt(f.expires, 10), retried, b64.EncodeToString([]byte(f.returnTo))}, ".")
+	return msg + "." + p.stateSignature(browser, msg)
+}
+
+// parseState decodes a state WITHOUT verifying it; see stateIssuedTo. returnTo is
+// always safe to redirect to.
+func parseState(state string) (f flowState, ok bool) {
+	f.returnTo = "/"
+	parts := strings.Split(state, ".")
+	if len(parts) != 5 {
+		return f, false
+	}
+	expires, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return f, false
+	}
+	page, err := b64.DecodeString(parts[3])
+	if err != nil {
+		return f, false
+	}
+	return flowState{nonce: parts[0], expires: expires, retried: parts[2] != "0", returnTo: safeRedirect(string(page))}, true
+}
+
+// stateIssuedTo reports whether Login issued state to the browser.
+func (p *OIDCProvider) stateIssuedTo(browser, state string) bool {
+	i := strings.LastIndexByte(state, '.')
+	return i >= 0 && hmac.Equal([]byte(state[i+1:]), []byte(p.stateSignature(browser, state[:i])))
+}
+
+// stateSignature and pkceVerifier use the key that also signs sessions. Neither
+// message can be a session's "sub|email|expiry": the last field always contains
+// dots, so it is never a valid expiry.
+func (p *OIDCProvider) stateSignature(browser, msg string) string {
+	return p.sessions.sign("oidc-state|" + browser + "|" + msg)
+}
+
+// pkceVerifier derives the attempt's PKCE verifier. Only this server can compute
+// it, so it needs no storage and never reaches the browser.
+func (p *OIDCProvider) pkceVerifier(browser, state string) string {
+	return p.sessions.sign("oidc-pkce|" + browser + "|" + state)
+}
+
+// loginPath is the /login URL that returns to page.
+func loginPath(page string) string {
+	return "/login?" + redirectParam + "=" + url.QueryEscape(page)
+}
+
+// signinFailed renders a failed sign-in with a way to try again that still leads
+// to the page the user wanted. No script; the CSP only allows inline styles.
+func signinFailed(w http.ResponseWriter, status int, msg, returnTo string) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign-in failed · ArtifactA</title></head>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#0f1726;font:15px system-ui,sans-serif">
+<main style="width:min(92vw,380px);box-sizing:border-box;background:#fff;border:1px solid #e1e4ea;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:14px">
+<h1 style="margin:0;font:400 28px Georgia,serif">You’re not signed in</h1>
+<p style="margin:0;color:#4a5366;line-height:1.5;overflow-wrap:anywhere">` + html.EscapeString(msg) + `</p>
+<a href="` + html.EscapeString(loginPath(returnTo)) + `" style="display:grid;place-items:center;height:44px;border-radius:10px;background:#2f56d9;color:#ffffff;font-weight:500;text-decoration:none">Sign in again</a>
+</main></body></html>`))
 }
 
 // oauthErrorMessage renders an OAuth 2.0 error (RFC 6749) for a text/plain
-// response: the error code plus its human-readable description when present. Both
-// values originate from the IdP; the caller writes them via http.Error (a
-// text/plain body, never HTML), and this clamps and de-controls them so a hostile
+// or HTML response: the error code plus its human-readable description when present. Both
+// values originate from the IdP; signinFailed escapes them, and this clamps and de-controls them so a hostile
 // or oversized value can neither bloat the response nor inject control characters.
 func oauthErrorMessage(code, desc string) string {
 	code = sanitizeOAuthField(code, 64)

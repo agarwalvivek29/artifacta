@@ -383,7 +383,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		Name: "hn_session", Value: tok, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, returnTo, http.StatusFound)
+	redirectToPage(w, returnTo)
 }
 
 // writeDevLogin renders the local token sign-in form. No script; the strict

@@ -14,6 +14,25 @@ export const browser = {
 
 const TRIED_KEY = "artifacta:signin-tried";
 const TRIED_FOR_MS = 2 * 60_000;
+const SIGNED_OUT_KEY = "artifacta:signed-out";
+
+/** Remembers that the user chose to sign out in this tab, so that going Back to
+ * an artifact asks before signing them in again (their SSO session may live on). */
+export function rememberSignOut() {
+  try {
+    sessionStorage.setItem(SIGNED_OUT_KEY, "1");
+  } catch {
+    /* storage blocked: the viewer then asks anyway */
+  }
+}
+
+function choseSignOut(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_OUT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 function triedRecently(path: string): boolean {
   try {
@@ -25,26 +44,32 @@ function triedRecently(path: string): boolean {
 }
 
 /**
- * Sends a signed-out user to sign in when `needed`. Returns true when that was
- * already tried for this page and they came back still signed out (say, cookies
- * are blocked): the caller then asks, instead of redirecting forever.
+ * Sends a signed-out user to sign in when `needed`, unless they should be asked
+ * first. Returns why: "signed-out" if they just signed out, or "retry" if this
+ * was already tried for this page and they came back still signed out (say,
+ * cookies are blocked), which would otherwise redirect forever.
  */
 export function useSigninRedirect(needed: boolean, signedIn: boolean) {
-  const [stuck, setStuck] = useState(false);
+  const [ask, setAsk] = useState<"signed-out" | "retry" | null>(null);
   const leaving = useRef(false);
   useEffect(() => {
     if (signedIn) {
       try {
         sessionStorage.removeItem(TRIED_KEY);
+        sessionStorage.removeItem(SIGNED_OUT_KEY);
       } catch {
         /* storage blocked: nothing was recorded */
       }
       return;
     }
     if (!needed || leaving.current) return;
+    if (choseSignOut()) {
+      setAsk("signed-out");
+      return;
+    }
     const path = window.location.pathname;
     if (triedRecently(path)) {
-      setStuck(true);
+      setAsk("retry");
       return;
     }
     try {
@@ -54,11 +79,11 @@ export function useSigninRedirect(needed: boolean, signedIn: boolean) {
       );
     } catch {
       // Without a record we couldn't stop a loop, so ask instead.
-      setStuck(true);
+      setAsk("retry");
       return;
     }
     leaving.current = true;
     browser.leaveTo(loginURL());
   }, [needed, signedIn]);
-  return stuck;
+  return ask;
 }

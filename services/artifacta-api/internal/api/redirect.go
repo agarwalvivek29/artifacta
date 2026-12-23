@@ -11,9 +11,9 @@ import (
 // signed in. It is a path on this server, and unrelated to the OAuth redirect_uri.
 const redirectParam = "redirect_url"
 
-// maxRedirectLen keeps the sign-in cookie that carries the path well under the
-// browsers' 4 KiB cookie limit.
-const maxRedirectLen = 1024
+// maxRedirectLen keeps the OAuth state that carries the path, and so the IdP's
+// authorize URL, well under common URL limits.
+const maxRedirectLen = 512
 
 // safeRedirect returns raw if it is a path on this server that is safe to send a
 // freshly signed-in browser to, else "/". It is what stops /login from being an
@@ -27,7 +27,8 @@ func safeRedirect(raw string) string {
 		return home
 	}
 	// Browsers strip tabs and newlines from URLs, so "/\t/host" means "//host".
-	if strings.ContainsFunc(raw, func(c rune) bool { return c == '\\' || c < 0x20 || c == 0x7f }) {
+	// Anything outside printable ASCII should have arrived percent-encoded.
+	if strings.ContainsFunc(raw, func(c rune) bool { return c == '\\' || c <= 0x20 || c >= 0x7f }) {
 		return home
 	}
 	u, err := url.Parse(raw)
@@ -44,4 +45,12 @@ func safeRedirect(raw string) string {
 // requestedRedirect is the validated page to return to after r's sign-in.
 func requestedRedirect(r *http.Request) string {
 	return safeRedirect(r.URL.Query().Get(redirectParam))
+}
+
+// redirectToPage sends the browser to a path returned by safeRedirect. It sets
+// Location itself because http.Redirect also cleans "..", including inside a
+// #fragment, which could turn an accepted path into a rejected one.
+func redirectToPage(w http.ResponseWriter, page string) {
+	w.Header().Set("Location", page)
+	w.WriteHeader(http.StatusFound)
 }

@@ -2,6 +2,50 @@
 
 All notable changes to ArtifactA are documented here. Versions follow [SemVer](https://semver.org).
 
+## 0.4.0 — 2026-12-23
+
+Sign-in returns you to the artifact you opened, and AI assistants can read, wait for and answer
+comments. Existing links, comments and 0.3.x CLIs keep working.
+
+### Added
+
+- **Comment threads for assistants** (#48, ADR-0032). `artifacta threads ls`, `wait`, `reply`,
+  `ack`, `resolve` and `reopen`, plus matching `/artifacts/{slug}/threads` endpoints. `wait` returns
+  as soon as someone comments, so an assistant can publish, wait for feedback and act on it.
+  Assistants name themselves with `--via` or `ARTIFACTA_AGENT`. The threads commands need a 0.4.0
+  server.
+- **Resolve and reopen:** through the threads commands and API, whoever started a discussion can
+  now resolve or reopen it, not only the artifact's owner.
+- **Publish without overwriting someone else's update.** `artifacta publish --update <slug> --from
+<version>` publishes only if that version is still the latest.
+- **A setup skill for assistants,** `artifacta-setup`, for connecting to a deployment or hosting one.
+
+### Changed
+
+- **Opening an artifact while signed out takes you to sign in, then back to it.** "This artifact
+  isn't available" is now shown only when you are signed in and don't have access. Artifacts shared
+  with anyone who has the link still open without signing in.
+- **The "Sign in" links in the viewer and docs return you to the page you were on.** `/login`
+  accepts `redirect_url`, limited to paths on the same server.
+
+### Fixed
+
+- Signing in from two tabs at once no longer fails with "bad state".
+- Two updates to one artifact at the same moment could end up under the same version number. Each
+  now gets its own.
+- Server instances that start together no longer fail while adding database tables.
+- The Docker image build includes the changelog that the docs show.
+
+### Upgrade notes
+
+- On Postgres, new tables are created at startup. Existing data is not changed, and you can roll
+  back to 0.3.x.
+- Set your proxy's idle timeout above 55 seconds, so `threads wait` isn't cut off.
+- The callback URL registered with your identity provider does not change. Anyone partway through
+  signing in during the upgrade may have to start again.
+- The viewer's comment design is unchanged. Pins on PDF pages and image areas, announced for 0.4.0,
+  come in a later release.
+
 ## 0.3.1 — 2026-12-16
 
 Console only. The API, CLI commands and data are unchanged, apart from one line added to `artifacta --help`.

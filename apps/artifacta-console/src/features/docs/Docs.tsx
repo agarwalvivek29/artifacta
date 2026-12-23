@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import pages from "virtual:docs";
 import { useMe } from "../../app/session";
+import { loginURL } from "../../app/signin";
 import { Icon } from "../../components/Icon";
 import type { DocPage } from "../../docs/types";
 import { AccountMenu, Brand } from "../shell/Header";
@@ -66,7 +67,7 @@ export function DocsView({ pages }: { pages: DocPage[] }) {
             <>
               <ThemeMenu />
               {me.data === null && (
-                <a className={s.headLink} href="/login">
+                <a className={s.headLink} href={loginURL()}>
                   Sign in
                 </a>
               )}

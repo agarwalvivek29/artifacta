@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -157,7 +158,7 @@ func TestOIDCHappyPath(t *testing.T) {
 		t.Fatalf("Login status = %d, want 302", loginRR.Code)
 	}
 	flowCookies := readCookies(loginRR)
-	state := cookieValueOpened(t, p, flowCookies, stateCookie)
+	state := issuedState(t, loginRR)
 
 	// Callback: replay state + code with the flow cookies attached.
 	cbReq := httptest.NewRequest(http.MethodGet, "/callback?state="+state+"&code=mock-code", nil)
@@ -231,7 +232,7 @@ func TestOIDCCallbackSurfacesIdPError(t *testing.T) {
 	loginRR := httptest.NewRecorder()
 	p.Login(loginRR, httptest.NewRequest(http.MethodGet, "/login", nil))
 	flowCookies := readCookies(loginRR)
-	state := cookieValueOpened(t, p, flowCookies, stateCookie)
+	state := issuedState(t, loginRR)
 
 	// IdP denial: error + error_description on the CSRF-checked flow, no code.
 	cbReq := httptest.NewRequest(http.MethodGet,
@@ -265,7 +266,7 @@ func TestOIDCCallbackSurfacesTokenEndpointError(t *testing.T) {
 	loginRR := httptest.NewRecorder()
 	p.Login(loginRR, httptest.NewRequest(http.MethodGet, "/login", nil))
 	flowCookies := readCookies(loginRR)
-	state := cookieValueOpened(t, p, flowCookies, stateCookie)
+	state := issuedState(t, loginRR)
 
 	cbReq := httptest.NewRequest(http.MethodGet, "/callback?state="+state+"&code=mock-code", nil)
 	for _, c := range flowCookies {
@@ -367,17 +368,14 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 	return nil
 }
 
-func cookieValueOpened(t *testing.T, p *OIDCProvider, cookies []*http.Cookie, name string) string {
+// issuedState is the state Login sent to the IdP.
+func issuedState(t *testing.T, login *httptest.ResponseRecorder) string {
 	t.Helper()
-	c := findCookie(cookies, name)
-	if c == nil {
-		t.Fatalf("missing %s cookie", name)
+	u, err := url.Parse(login.Header().Get("Location"))
+	if err != nil || u.Query().Get("state") == "" {
+		t.Fatalf("no state in the authorize URL %q", login.Header().Get("Location"))
 	}
-	v, ok := p.sessions.openValue(c.Value)
-	if !ok {
-		t.Fatalf("%s cookie failed signature check", name)
-	}
-	return v
+	return u.Query().Get("state")
 }
 
 // TestOIDCBearerCarriesGroupsClaim covers the service-account admin input

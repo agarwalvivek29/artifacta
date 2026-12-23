@@ -48,9 +48,11 @@ type OIDCProvider struct {
 
 // cookie names for the short-lived, single-use flow nonces and the session.
 const (
-	sessionCookie  = "hn_session"
-	stateCookie    = "hn_oidc_state"
-	verifierCookie = "hn_oidc_verifier"
+	sessionCookie = "hn_session"
+	// flowCookiePrefix starts the name of the cookie holding one sign-in attempt.
+	// The rest is derived from the attempt's state, so that several tabs signing
+	// in at once don't overwrite each other.
+	flowCookiePrefix = "hn_oidc_flow_"
 )
 
 // cliScopes are the scopes the CLI requests. offline_access asks the IdP for a
@@ -188,9 +190,9 @@ func claimIsFalse(raw json.RawMessage) bool {
 }
 
 // Login begins the Authorization-Code + PKCE flow: it generates a state nonce
-// and a PKCE verifier, stashes both in short-lived signed HttpOnly cookies, and
-// redirects the browser to the IdP authorize endpoint carrying the state and
-// the S256 code challenge.
+// and a PKCE verifier, stashes both with the page to return to (redirectParam)
+// in a short-lived signed HttpOnly cookie, and redirects the browser to the IdP
+// authorize endpoint carrying the state and the S256 code challenge.
 func (p *OIDCProvider) Login(w http.ResponseWriter, r *http.Request) {
 	state, err := randToken()
 	if err != nil {
@@ -199,27 +201,23 @@ func (p *OIDCProvider) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	verifier := oauth2.GenerateVerifier()
 
-	p.setFlowCookie(w, stateCookie, p.sessions.signValue(state))
-	p.setFlowCookie(w, verifierCookie, p.sessions.signValue(verifier))
+	p.setFlowCookie(w, state, verifier, requestedRedirect(r))
 
 	url := p.oauth.AuthCodeURL(state, oauth2.AccessTypeOnline, oauth2.S256ChallengeOption(verifier))
 	http.Redirect(w, r, url, http.StatusFound)
 }
 
 // Callback completes the flow. It validates the returned state against the
-// signed state cookie, exchanges the code together with the PKCE verifier,
+// attempt's signed cookie, exchanges the code together with the PKCE verifier,
 // verifies the id_token against the issuer JWKS and its claims (iss/aud/exp),
-// extracts sub+email, mints the session cookie, and redirects to "/".
+// extracts sub+email, mints the session cookie, and redirects to the
+// page the sign-in started from ("/" by default).
 func (p *OIDCProvider) Callback(w http.ResponseWriter, r *http.Request) {
 	// Validate state: the query value must match the value we signed into the
-	// state cookie. This defends against CSRF on the callback.
-	sc, err := r.Cookie(stateCookie)
-	if err != nil {
-		http.Error(w, "bad state", http.StatusBadRequest)
-		return
-	}
-	wantState, ok := p.sessions.openValue(sc.Value)
-	if !ok || r.URL.Query().Get("state") != wantState {
+	// attempt's cookie. This defends against CSRF on the callback.
+	state := r.URL.Query().Get("state")
+	verifier, returnTo, ok := p.openFlowCookie(r, state)
+	if !ok {
 		http.Error(w, "bad state", http.StatusBadRequest)
 		return
 	}
@@ -232,17 +230,6 @@ func (p *OIDCProvider) Callback(w http.ResponseWriter, r *http.Request) {
 	// only trusts an error returned on our own CSRF-checked flow.
 	if oauthErr := r.URL.Query().Get("error"); oauthErr != "" {
 		http.Error(w, "login failed: "+oauthErrorMessage(oauthErr, r.URL.Query().Get("error_description")), http.StatusUnauthorized)
-		return
-	}
-
-	vc, err := r.Cookie(verifierCookie)
-	if err != nil {
-		http.Error(w, "bad verifier", http.StatusBadRequest)
-		return
-	}
-	verifier, ok := p.sessions.openValue(vc.Value)
-	if !ok {
-		http.Error(w, "bad verifier", http.StatusBadRequest)
 		return
 	}
 
@@ -272,28 +259,62 @@ func (p *OIDCProvider) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Success: mint the session cookie and clear the single-use flow cookies.
+	// Success: mint the session cookie and clear the single-use flow cookie.
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: p.sessions.NewSession(idToken.Subject, claims.Email),
 		Path: "/", HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
 	})
-	p.clearFlowCookie(w, stateCookie)
-	p.clearFlowCookie(w, verifierCookie)
-	http.Redirect(w, r, "/", http.StatusFound)
+	p.clearFlowCookie(w, state)
+	http.Redirect(w, r, returnTo, http.StatusFound)
 }
 
-// setFlowCookie writes a short-lived (300s) HttpOnly cookie for a flow nonce.
-func (p *OIDCProvider) setFlowCookie(w http.ResponseWriter, name, value string) {
+// flowCookieName names the cookie of the sign-in attempt identified by state.
+func flowCookieName(state string) string {
+	return flowCookiePrefix + state[:min(len(state), 16)]
+}
+
+// setFlowCookie writes a short-lived (300s) HttpOnly cookie for one sign-in
+// attempt: "<state>.<verifier>.<base64url return path>", signed. No part can
+// contain "|", so a flow cookie never parses as a session token even though both
+// are signed with the same secret. It is only sent to /callback.
+func (p *OIDCProvider) setFlowCookie(w http.ResponseWriter, state, verifier, returnTo string) {
+	value := state + "." + verifier + "." + b64.EncodeToString([]byte(returnTo))
 	http.SetCookie(w, &http.Cookie{
-		Name: name, Value: value, Path: "/", MaxAge: 300,
+		Name: flowCookieName(state), Value: p.sessions.signValue(value), Path: "/callback", MaxAge: 300,
 		HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
 	})
 }
 
-// clearFlowCookie expires a flow cookie once it has served its purpose.
-func (p *OIDCProvider) clearFlowCookie(w http.ResponseWriter, name string) {
+// openFlowCookie returns the PKCE verifier and return path of the attempt that
+// issued state. ok is false when this browser holds no such attempt or its
+// cookie was altered. The return path is validated again on the way out.
+func (p *OIDCProvider) openFlowCookie(r *http.Request, state string) (verifier, returnTo string, ok bool) {
+	if state == "" {
+		return "", "", false
+	}
+	c, err := r.Cookie(flowCookieName(state))
+	if err != nil {
+		return "", "", false
+	}
+	value, ok := p.sessions.openValue(c.Value)
+	if !ok {
+		return "", "", false
+	}
+	parts := strings.Split(value, ".")
+	if len(parts) != 3 || parts[0] != state {
+		return "", "", false
+	}
+	dest, err := b64.DecodeString(parts[2])
+	if err != nil {
+		return "", "", false
+	}
+	return parts[1], safeRedirect(string(dest)), true
+}
+
+// clearFlowCookie expires an attempt's cookie once it has served its purpose.
+func (p *OIDCProvider) clearFlowCookie(w http.ResponseWriter, state string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: name, Value: "", Path: "/", MaxAge: -1,
+		Name: flowCookieName(state), Value: "", Path: "/callback", MaxAge: -1,
 		HttpOnly: true, Secure: p.secure, SameSite: http.SameSiteLaxMode,
 	})
 }

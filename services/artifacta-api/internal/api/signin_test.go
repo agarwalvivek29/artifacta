@@ -80,7 +80,7 @@ func TestOIDCSignInReachesTheConsole(t *testing.T) {
 		t.Fatalf("/login: got %d → %q, want a redirect to the IdP", login.Code, login.Header().Get("Location"))
 	}
 	flow := readCookies(login)
-	state := cookieValueOpened(t, p, flow, stateCookie)
+	state := issuedState(t, login)
 
 	cb := httptest.NewRequest(http.MethodGet, "http://here.now/callback?state="+state+"&code=mock-code", nil)
 	for _, c := range flow {

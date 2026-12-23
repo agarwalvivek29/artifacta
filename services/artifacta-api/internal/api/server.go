@@ -360,34 +360,35 @@ func (s *Server) Routes() http.Handler {
 // zero-dependency deploys). GET /login shows a small form asking for the
 // server's token; GET /login?token=… checks the token against the configured
 // authenticator and, only if it is valid, stores it in the hn_session cookie
-// and returns to the console. Real deploys use the OIDC login handler instead.
+// and returns to the page the sign-in started from (redirectParam). Real deploys use the OIDC login handler instead.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	returnTo := requestedRedirect(r)
 	tok := strings.TrimSpace(r.URL.Query().Get("token"))
 	if tok == "" {
-		writeDevLogin(w, http.StatusOK, "")
+		writeDevLogin(w, http.StatusOK, "", returnTo)
 		return
 	}
 	probe := r.Clone(r.Context())
 	probe.Header = r.Header.Clone()
 	probe.Header.Set("Authorization", "Bearer "+tok)
 	if s.Auth == nil {
-		writeDevLogin(w, http.StatusUnauthorized, "Sign-in is not configured on this server.")
+		writeDevLogin(w, http.StatusUnauthorized, "Sign-in is not configured on this server.", returnTo)
 		return
 	}
 	if _, ok := s.Auth.Identify(probe); !ok {
-		writeDevLogin(w, http.StatusUnauthorized, "That token is not valid for this server.")
+		writeDevLogin(w, http.StatusUnauthorized, "That token is not valid for this server.", returnTo)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: "hn_session", Value: tok, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, returnTo, http.StatusFound)
 }
 
 // writeDevLogin renders the local token sign-in form. No script; the strict
 // CSP only allows its inline styles and a same-origin form submit.
-func writeDevLogin(w http.ResponseWriter, status int, msg string) {
+func writeDevLogin(w http.ResponseWriter, status int, msg, returnTo string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
@@ -403,7 +404,8 @@ func writeDevLogin(w http.ResponseWriter, status int, msg string) {
 <form method="get" action="/login" style="width:min(92vw,380px);background:#fff;border:1px solid #e1e4ea;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:14px">
 <h1 style="margin:0;font:400 28px Georgia,serif">Local sign-in</h1>
 <p style="margin:0;color:#4a5366;line-height:1.5">This server runs without SSO (no OIDC configured). Enter its access token, the value of <code>ARTIFACTA_TOKEN</code>.</p>
-` + errHTML + `<label for="t" style="font-size:13px;font-weight:600;color:#4a5366">Access token</label>
+` + errHTML + `<input type="hidden" name="` + redirectParam + `" value="` + html.EscapeString(returnTo) + `">
+<label for="t" style="font-size:13px;font-weight:600;color:#4a5366">Access token</label>
 <input id="t" name="token" type="password" autocomplete="current-password" required autofocus style="height:40px;padding:0 12px;border:1px solid #e1e4ea;border-radius:10px;font:inherit">
 <button type="submit" style="height:44px;border:0;border-radius:10px;background:#2f56d9;color:#ffffff;font:500 15px system-ui,sans-serif;cursor:pointer">Sign in</button>
 </form></body></html>`))

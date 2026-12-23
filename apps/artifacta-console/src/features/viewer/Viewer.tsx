@@ -7,11 +7,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useParams } from "react-router-dom";
 import { getArtifact, listComments, rawURL } from "../../api/artifacts";
 import { ApiError } from "../../api/client";
 import { useConfig, useMe } from "../../app/session";
+import { browser, loginURL, useSigninRedirect } from "../../app/signin";
 import { Button } from "../../components/Button";
 import { VisChip } from "../../components/Chip";
 import { Icon } from "../../components/Icon";
@@ -197,8 +199,13 @@ export function Viewer() {
     setVersion(n);
   };
 
-  if (wrongPage) return null;
+  // The server answers 404 both for "doesn't exist" and "not yours", so a
+  // signed-out viewer has to sign in before we can say it isn't available.
   const notFound = meta.error instanceof ApiError && meta.error.status === 404;
+  const signedOut = me.data === null;
+  const signinStuck = useSigninRedirect(notFound && signedOut, !!me.data);
+
+  if (wrongPage) return null;
   const a = meta.data;
   const shownTitle = title ?? a?.title ?? "";
   if (a) document.title = `${shownTitle || slug} · ArtifactA`;
@@ -319,7 +326,7 @@ export function Viewer() {
           {me.data ? (
             <AccountMenu me={me.data} />
           ) : me.data === null ? (
-            <a className={s.signin} href="/login">
+            <a className={s.signin} href={loginURL()}>
               Sign in
             </a>
           ) : null}
@@ -329,13 +336,30 @@ export function Viewer() {
       <div className={s.body}>
         <div className={s.stage}>
           {meta.isPending && <Panel title="Loading…" />}
-          {notFound && (
+          {notFound && me.isPending && <Panel title="Loading…" />}
+          {notFound && signedOut && !signinStuck && (
+            <Panel title="Taking you to sign in…" />
+          )}
+          {notFound && signedOut && signinStuck && (
+            <Panel
+              title="Sign in to view this artifact"
+              text="If you just signed in and came back here, check that your browser allows cookies for this site."
+            >
+              <Button
+                variant="primary"
+                onClick={() => browser.leaveTo(loginURL())}
+              >
+                Sign in
+              </Button>
+            </Panel>
+          )}
+          {notFound && !!me.data && (
             <Panel
               title="This artifact isn’t available"
               text="It doesn’t exist, or you don’t have access. Ask the owner to share it with you."
             />
           )}
-          {meta.isError && !notFound && (
+          {meta.isError && (!notFound || me.isError) && (
             <Panel
               title="Something went wrong"
               text="We couldn’t load this artifact. Try again in a moment."
@@ -513,11 +537,20 @@ function useNarrow() {
   return narrow;
 }
 
-function Panel({ title, text }: { title: string; text?: string }) {
+function Panel({
+  title,
+  text,
+  children,
+}: {
+  title: string;
+  text?: string;
+  children?: ReactNode;
+}) {
   return (
     <div className={s.panel} role="status">
       <h2>{title}</h2>
       {text && <p>{text}</p>}
+      {children && <div className={s.panelAction}>{children}</div>}
     </div>
   );
 }

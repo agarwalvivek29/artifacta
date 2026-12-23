@@ -78,7 +78,7 @@ Browser upload accepts HTML, PDF, PNG, JPEG, GIF, WebP and SVG. Publish other ty
 
 ### "This artifact isn't available" or 404
 
-Either the link is wrong, or you do not have access. ArtifactA shows the same message in both cases on purpose. Ask the owner to share it with you, and check that you are signed in with the email they invited.
+Either the link is wrong, or you do not have access. ArtifactA shows the same message in both cases on purpose. If you are signed out, it sends you to sign in first and then back to the artifact. Ask the owner to share it with you, and check that you are signed in with the email they invited.
 
 ### An artifact is blank or unstyled
 

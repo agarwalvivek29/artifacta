@@ -188,6 +188,11 @@
   margin: 0;
   line-height: 1.5;
 }
+.panelAction {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
 .frameArea .panel {
   position: absolute;
   inset: 0;
